@@ -62,6 +62,17 @@ jobs:
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             tr -d '\n\r ' < debug.keystore.base64 | base64 --decode > debug.keystore
             echo "Restored debug.keystore from debug.keystore.base64"
+          elif [ ! -f debug.keystore ]; then
+            echo "::warning::debug.keystore and debug.keystore.base64 not found; generating a temporary debug keystore for CI signing."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Restore google-services.json from secret if provided
@@ -76,6 +87,25 @@ jobs:
             echo "::warning::app/google-services.json not found; Firebase features may be unconfigured."
           fi
 
+      - name: Check build environment and key files
+        run: |
+          echo "=== Key files ==="
+          for f in debug.keystore debug.keystore.base64 app/google-services.json app/src/main/res/values/firebase_applet_config.xml .env.example gradle.properties; do
+            if [ -f "$f" ]; then
+              echo "  [OK] $f ($(wc -c < "$f" | tr -d ' ') bytes)"
+            else
+              echo "  [MISSING] $f"
+            fi
+          done
+          echo "=== Android SDK ==="
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "  SDK_ROOT=$SDK_ROOT"
+          ls -1 "$SDK_ROOT/platforms" 2>/dev/null || echo "  (no platforms directory found)"
+          echo "=== AuthHelper check ==="
+          if grep -q "R\.string\.default_web_client_id" app/src/main/java/com/example/auth/AuthHelper.kt 2>/dev/null; then
+            echo "::warning::AuthHelper.kt still references R.string.default_web_client_id directly; push the latest AuthHelper.kt fix."
+          fi
+
       - name: Build APK (Signed Release if secrets set, else Debug)
         id: build
         env:
@@ -84,19 +114,40 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -o pipefail
           SHORT_SHA="${GITHUB_SHA::7}"
           mkdir -p dist
+          LOG_FILE="$RUNNER_TEMP/gradle-build.log"
+
+          run_gradle() {
+            local task="$1"
+            if ! "$GRADLE_CMD" "$task" --no-daemon --stacktrace 2>&1 | tee "$LOG_FILE"; then
+              {
+                echo "### Gradle Build Failure (\`$task\`)"
+                echo ""
+                echo '```text'
+                grep -nE "FAILURE:|\* What went wrong:|\* Try:|> |e: file://|Unresolved reference|Keystore file|Could not|AAPT:|error:" "$LOG_FILE" | head -n 60 || tail -n 60 "$LOG_FILE"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+
+              SUMMARY_LINE="$(grep -m1 -E "e: file://|Unresolved reference|Keystore file|AAPT:|Could not resolve|Could not determine|Failed to find|SDK location|License for package" "$LOG_FILE" || grep -A2 -m1 "\* What went wrong:" "$LOG_FILE" | tr '\n' ' ' | sed 's/  */ /g')"
+              if [ -n "$SUMMARY_LINE" ]; then
+                echo "::error title=Gradle Build Error::${SUMMARY_LINE}"
+              fi
+              exit 1
+            fi
+          }
 
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
             echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_FILE"
             export KEYSTORE_PATH="$KEYSTORE_FILE"
-            "$GRADLE_CMD" :app:assembleRelease --no-daemon --stacktrace
+            run_gradle ":app:assembleRelease"
             SRC_APK="app/build/outputs/apk/release/app-release.apk"
             BUILD_TYPE="release"
           else
             echo "::notice::Release signing secrets not configured; building debug APK."
-            "$GRADLE_CMD" :app:assembleDebug --no-daemon --stacktrace
+            run_gradle ":app:assembleDebug"
             SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
             BUILD_TYPE="debug"
           fi
