@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -14,26 +16,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,9 +29,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,7 +52,9 @@ import com.example.data.configureAppCheck
 import com.example.ui.MelodyTab
 import com.example.ui.MelodyViewModel
 import com.example.ui.components.AuthScreen
+import com.example.ui.components.FloatingGlassBottomBar
 import com.example.ui.components.MiniPlayer
+import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.CreatorStudioScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -73,12 +62,9 @@ import com.example.ui.screens.NowPlayingSheet
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.UpdateManagerDialog
-import com.example.ui.theme.MelodyBlack
 import com.example.ui.theme.MelodyCanvas
-import com.example.ui.theme.MelodyGreen
-import com.example.ui.theme.MelodySurface
+import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
-import com.example.ui.theme.MelodyTextSecondary
 import com.example.ui.theme.MelodyTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -88,7 +74,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Initialize Firebase App Check with launch intent BEFORE setContent or ViewModels.
+        // Initialize Firebase App Check with launch intent BEFORE setContent or ViewModels.
         configureAppCheck(this, intent)
 
         enableEdgeToEdge()
@@ -178,6 +164,8 @@ private fun MelodyAuthenticatedShell(
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val showNowPlaying by viewModel.showNowPlaying.collectAsStateWithLifecycle()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
+    val selectedArtist by viewModel.selectedArtist.collectAsStateWithLifecycle()
+    val followedArtists by viewModel.followedArtists.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val networkStatus by viewModel.networkStatus.collectAsStateWithLifecycle()
@@ -203,6 +191,9 @@ private fun MelodyAuthenticatedShell(
     val comments by viewModel.comments.collectAsStateWithLifecycle()
     val syncedCommitSha by viewModel.syncedCommitSha.collectAsStateWithLifecycle()
     val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
+    val isImportingCsv by viewModel.isImportingCsv.collectAsStateWithLifecycle()
+    val importProgress by viewModel.importProgress.collectAsStateWithLifecycle()
+    val importReport by viewModel.importReport.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(statusBanner) {
@@ -213,75 +204,32 @@ private fun MelodyAuthenticatedShell(
         }
     }
 
-    if (selectedTab != MelodyTab.HOME && !showNowPlaying) {
+    if (selectedTab != MelodyTab.HOME && !showNowPlaying && selectedArtist == null) {
         BackHandler { viewModel.selectTab(MelodyTab.HOME) }
     }
 
     val latestRelease = appReleases.firstOrNull() ?: MelodyCatalog.baselineRelease
     val hasPendingUpdate = latestRelease.commitSha != syncedCommitSha
     val allPublicTracks = (publicTracksState as? DataUiState.Success)?.data ?: MelodyCatalog.sampleTracks
+    val bottomOverlayPadding = if (playback.currentTrack != null) 156.dp else 94.dp
 
     Box(modifier = Modifier.fillMaxSize().background(MelodyCanvas)) {
         Scaffold(
-            containerColor = MelodyCanvas,
+            containerColor = Color.Transparent,
             snackbarHost = {
-                SnackbarHost(snackbarHostState) { data ->
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.padding(bottom = bottomOverlayPadding),
+                ) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = MelodySurface,
+                        containerColor = MelodySurfaceElevated,
                         contentColor = MelodyTextPrimary,
                     )
                 }
             },
-            bottomBar = {
-                Column(modifier = Modifier.background(MelodyCanvas)) {
-                    if (playback.currentTrack != null) {
-                        MiniPlayer(
-                            playback = playback,
-                            onTogglePlay = viewModel::togglePlayPause,
-                            onOpenNowPlaying = viewModel::openNowPlaying,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
-                    }
-                    androidx.compose.material3.HorizontalDivider(
-                        color = com.example.ui.theme.MelodyDivider,
-                        thickness = 0.5.dp,
-                    )
-                    NavigationBar(containerColor = MelodyCanvas, tonalElevation = 0.dp) {
-                        val navItems = listOf(
-                            Triple(MelodyTab.HOME, "Home", Icons.Rounded.Home to Icons.Outlined.Home),
-                            Triple(MelodyTab.SEARCH, "Search", Icons.Rounded.Search to Icons.Outlined.Search),
-                            Triple(MelodyTab.LIBRARY, "Library", Icons.Rounded.LibraryMusic to Icons.Outlined.LibraryMusic),
-                            Triple(MelodyTab.STUDIO, "Studio", Icons.Rounded.CloudUpload to Icons.Outlined.CloudUpload),
-                            Triple(MelodyTab.PROFILE, "Profile", Icons.Rounded.Person to Icons.Outlined.Person),
-                        )
-                        navItems.forEach { (tab, label, icons) ->
-                            val selected = selectedTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) icons.first else icons.second,
-                                        contentDescription = label,
-                                    )
-                                },
-                                label = { Text(label, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MelodyGreen,
-                                    selectedTextColor = MelodyGreen,
-                                    indicatorColor = MelodyGreen.copy(alpha = 0.12f),
-                                    unselectedIconColor = MelodyTextSecondary,
-                                    unselectedTextColor = MelodyTextSecondary,
-                                ),
-                                modifier = Modifier.testTag("nav_${tab.route}"),
-                            )
-                        }
-                    }
-                }
-            },
         ) { innerPadding ->
-            val contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding())
+            val contentPadding = PaddingValues(bottom = bottomOverlayPadding + innerPadding.calculateBottomPadding())
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -293,6 +241,9 @@ private fun MelodyAuthenticatedShell(
                         hasPendingUpdate = hasPendingUpdate,
                         currentTrackId = playback.currentTrack?.id,
                         onPlayTrack = { viewModel.playTrack(it, openSheet = true) },
+                        onOpenArtist = viewModel::openArtist,
+                        onOpenSearch = { viewModel.selectTab(MelodyTab.SEARCH) },
+                        onOpenStudio = { viewModel.selectTab(MelodyTab.STUDIO) },
                         onOpenUpdates = { viewModel.setShowUpdateDialog(true) },
                         bottomPadding = contentPadding,
                     )
@@ -338,6 +289,13 @@ private fun MelodyAuthenticatedShell(
                         onPublish = viewModel::publishUpload,
                         onPlayTrack = { viewModel.playTrack(it, openSheet = true) },
                         onDeleteTrack = viewModel::deleteTrack,
+                        isImportingCsv = isImportingCsv,
+                        importProgress = importProgress,
+                        importReport = importReport,
+                        onImportCsvUrl = viewModel::importSpotifyCsvFromUrl,
+                        onImportCsvUri = { uri, maxRows, updateExisting ->
+                            viewModel.importSpotifyCsvFromUri(context, uri, maxRows, updateExisting)
+                        },
                         bottomPadding = contentPadding,
                     )
                     MelodyTab.PROFILE -> ProfileScreen(
@@ -363,7 +321,54 @@ private fun MelodyAuthenticatedShell(
             }
         }
 
-        // Full-Screen Now Playing Sheet Overlay
+        // Artist Detail Screen Overlay (Image 1 middle & right screens)
+        AnimatedVisibility(
+            visible = selectedArtist != null && !showNowPlaying,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            val artist = selectedArtist
+            if (artist != null) {
+                ArtistDetailScreen(
+                    artistName = artist,
+                    allTracks = allPublicTracks,
+                    isFollowing = artist in followedArtists,
+                    currentTrackId = playback.currentTrack?.id,
+                    onBack = viewModel::closeArtist,
+                    onToggleFollow = { viewModel.toggleFollowArtist(artist) },
+                    onPlayTrack = { viewModel.playTrack(it, openSheet = true) },
+                    bottomPadding = PaddingValues(bottom = bottomOverlayPadding),
+                )
+            }
+        }
+
+        // Persistent Floating Frosted Glass Mini-Player + Floating Pill Bottom Nav
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter),
+        ) {
+            val current = playback.currentTrack
+            if (current != null) {
+                val isLiked = likedTracks.any { it.trackId == current.id }
+                MiniPlayer(
+                    playback = playback,
+                    isLiked = isLiked,
+                    onToggleLike = { viewModel.toggleLike(current) },
+                    onTogglePlay = viewModel::togglePlayPause,
+                    onOpenNowPlaying = viewModel::openNowPlaying,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+            FloatingGlassBottomBar(
+                selectedTab = selectedTab,
+                onSelectTab = { tab ->
+                    viewModel.closeArtist()
+                    viewModel.selectTab(tab)
+                },
+            )
+        }
+
+        // Full-Screen Frosted Now Playing & Synced Lyrics Overlay (Image 2 middle & right screens)
         AnimatedVisibility(
             visible = showNowPlaying && playback.currentTrack != null,
             enter = slideInVertically(initialOffsetY = { it }),
@@ -404,17 +409,14 @@ private fun MelodyAuthenticatedShell(
             }
         }
 
+        // Minimal Settings Gear Update Dialog (NO sign out, NO data saver, NO Wi-Fi status)
         if (showUpdateDialog) {
             UpdateManagerDialog(
-                profile = userProfile,
-                networkStatus = networkStatus,
                 latestRelease = latestRelease,
                 syncedCommitSha = syncedCommitSha,
                 updateProgress = updateProgress,
                 onDismiss = { viewModel.setShowUpdateDialog(false) },
-                onToggleDataSaver = viewModel::updateNetworkPolicy,
                 onApplyPatch = viewModel::applyDeltaPatch,
-                onSignOut = onSignOut,
             )
         }
     }

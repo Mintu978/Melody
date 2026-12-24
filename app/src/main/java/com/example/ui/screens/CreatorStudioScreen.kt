@@ -77,6 +77,12 @@ import com.example.data.Track
 import com.example.data.canOwnerDelete
 import com.example.data.deleteWindowLabel
 import com.example.data.formatBytes
+import androidx.compose.material.icons.rounded.Dataset
+import androidx.compose.material3.LinearProgressIndicator
+import com.example.data.KAGGLE_SPOTIFY_API_URL
+import com.example.data.KAGGLE_SPOTIFY_DATASET_SLUG
+import com.example.data.SpotifyImportProgress
+import com.example.data.SpotifyImportReport
 import com.example.data.formatDuration
 import com.example.ui.AiTaskState
 import com.example.ui.components.CoverArt
@@ -123,6 +129,11 @@ fun CreatorStudioScreen(
     ) -> Unit,
     onPlayTrack: (Track) -> Unit,
     onDeleteTrack: (Track) -> Unit,
+    isImportingCsv: Boolean = false,
+    importProgress: SpotifyImportProgress = SpotifyImportProgress(),
+    importReport: SpotifyImportReport? = null,
+    onImportCsvUrl: (url: String, maxRows: Int, updateExisting: Boolean, kaggleUser: String?, kaggleKey: String?) -> Unit = { _, _, _, _, _ -> },
+    onImportCsvUri: (Uri, maxRows: Int, updateExisting: Boolean) -> Unit = { _, _, _ -> },
     bottomPadding: PaddingValues,
 ) {
     val context = LocalContext.current
@@ -173,6 +184,22 @@ fun CreatorStudioScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) onStartRecording()
+    }
+
+    var csvUrlInput by remember { mutableStateOf(KAGGLE_SPOTIFY_API_URL) }
+    var kaggleUser by remember { mutableStateOf("") }
+    var kaggleKey by remember { mutableStateOf("") }
+    var maxRowsInput by remember { mutableStateOf("250") }
+    var updateExistingCsv by remember { mutableStateOf(false) }
+    var showKaggleCreds by remember { mutableStateOf(false) }
+
+    val csvPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val limit = maxRowsInput.toIntOrNull()?.coerceIn(1, 5000) ?: 250
+            onImportCsvUri(uri, limit, updateExistingCsv)
+        }
     }
 
     val uploads = (myUploadsState as? DataUiState.Success)?.data.orEmpty()
@@ -485,6 +512,170 @@ fun CreatorStudioScreen(
                             Icon(Icons.Rounded.CloudUpload, null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Publish Release", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Kaggle Spotify Tracks Dataset Batch Importer
+        item {
+            Surface(
+                color = MelodySurface,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().testTag("spotify_csv_import_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.Dataset, contentDescription = null, tint = MelodyGreen)
+                        Column {
+                            Text(
+                                text = "Import Spotify Dataset (CSV)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MelodyTextPrimary,
+                            )
+                            Text(
+                                text = "$KAGGLE_SPOTIFY_DATASET_SLUG • deduplicated by track_id",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MelodyTextSecondary,
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = csvUrlInput,
+                        onValueChange = { csvUrlInput = it },
+                        label = { Text("CSV or Kaggle API URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("spotify_csv_url_input"),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = maxRowsInput,
+                            onValueChange = { maxRowsInput = it.filter(Char::isDigit).take(4) },
+                            label = { Text("Max rows") },
+                            singleLine = true,
+                            modifier = Modifier.width(120.dp),
+                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Text("Update existing", style = MaterialTheme.typography.labelSmall, color = MelodyTextSecondary)
+                            Spacer(Modifier.width(6.dp))
+                            Switch(
+                                checked = updateExistingCsv,
+                                onCheckedChange = { updateExistingCsv = it },
+                                colors = SwitchDefaults.colors(checkedTrackColor = MelodyGreen),
+                            )
+                        }
+                    }
+
+                    TextButton(onClick = { showKaggleCreds = !showKaggleCreds }) {
+                        Text(
+                            text = if (showKaggleCreds) "Hide Kaggle credentials" else "Add optional Kaggle API credentials",
+                            color = MelodyGreen,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+
+                    if (showKaggleCreds) {
+                        OutlinedTextField(
+                            value = kaggleUser,
+                            onValueChange = { kaggleUser = it },
+                            label = { Text("Kaggle Username") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = kaggleKey,
+                            onValueChange = { kaggleKey = it },
+                            label = { Text("Kaggle API Key") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/zip", "text/*"))
+                            },
+                            enabled = !isImportingCsv,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("pick_spotify_csv_button"),
+                        ) {
+                            Text("Pick CSV/ZIP", color = MelodyTextPrimary, maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                val limit = maxRowsInput.toIntOrNull()?.coerceIn(1, 5000) ?: 250
+                                onImportCsvUrl(
+                                    csvUrlInput,
+                                    limit,
+                                    updateExistingCsv,
+                                    kaggleUser.ifBlank { null },
+                                    kaggleKey.ifBlank { null },
+                                )
+                            },
+                            enabled = !isImportingCsv && csvUrlInput.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = MelodyGreen),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("import_spotify_url_button"),
+                        ) {
+                            Text(if (isImportingCsv) "Importing…" else "Fetch & Import", maxLines = 1)
+                        }
+                    }
+
+                    if (isImportingCsv) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MelodyGreen,
+                        )
+                        Text(
+                            text = importProgress.statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MelodyGreen,
+                        )
+                    }
+
+                    if (importReport != null) {
+                        Surface(
+                            color = MelodySurfaceElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Verification Log",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MelodyGreen,
+                                )
+                                Text(
+                                    text = importReport.logSummary,
+                                    fontFamily = JetBrainsMonoFont,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MelodyTextSecondary,
+                                )
+                            }
                         }
                     }
                 }

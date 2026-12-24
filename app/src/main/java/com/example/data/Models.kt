@@ -593,6 +593,6 @@ object MelodyCatalog {
         patchSizeBytes = 348_160L,
         fullSizeBytes = 24_117_248L,
         sha256Hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        releaseNotes = "Auto-detected language synced lyrics on player stage, user profile tab, Spotify-standard flat Melody mark, and owner track deletion.",
+        releaseNotes = "New frosted glass UI, artist pages & Spotify CSV import.",
     )
 }

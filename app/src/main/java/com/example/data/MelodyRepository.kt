@@ -25,6 +25,8 @@ class MelodyRepository(private val db: FirebaseFirestore) {
         )
     )
 
+    fun createSpotifyImporter(): SpotifyDatasetImporter = SpotifyDatasetImporter(db)
+
     private val auth = Firebase.auth
 
     private fun requireUserId(): String =

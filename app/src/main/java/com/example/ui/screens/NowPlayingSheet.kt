@@ -3,7 +3,9 @@ package com.example.ui.screens
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,11 +35,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -55,8 +55,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -70,8 +68,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -85,18 +85,15 @@ import com.example.data.canOwnerDelete
 import com.example.data.deleteWindowLabel
 import com.example.data.formatDuration
 import com.example.ui.components.CoverArt
+import com.example.ui.components.InteractiveWaveformSeekbar
 import com.example.ui.components.SyncedLyricsPanel
-import com.example.ui.theme.GenreEskistaStart
-import com.example.ui.theme.GenreHipHopStart
-import com.example.ui.theme.GenreMezmurStart
-import com.example.ui.theme.GenrePopStart
-import com.example.ui.theme.GenreReggaeStart
-import com.example.ui.theme.GenreTizitaStart
+import com.example.ui.components.generateWaveformPeaksForSeed
 import com.example.ui.theme.JetBrainsMonoFont
-import com.example.ui.theme.MelodyBlack
-import com.example.ui.theme.MelodyCanvas
 import com.example.ui.theme.MelodyDivider
-import com.example.ui.theme.MelodyGreen
+import com.example.ui.theme.MelodyGlassSurface
+import com.example.ui.theme.MelodyMagenta
+import com.example.ui.theme.MelodyPurple
+import com.example.ui.theme.MelodyPurpleBright
 import com.example.ui.theme.MelodyRose
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
@@ -104,11 +101,12 @@ import com.example.ui.theme.MelodyTextPrimary
 import com.example.ui.theme.MelodyTextSecondary
 
 /**
- * Clean, uncrowded Spotify-grade Now Playing sheet:
- * - Full-bleed artwork with smooth dominant-color gradient
- * - Tap artwork stage (or pill) to smoothly toggle into synced scrolling lyrics
- * - Prominent primary transport controls
- * - Secondary actions (Original/Enhanced DSP, sleep timer, share, comments, 24h delete rule) tucked inside a clean compact row + overflow bottom sheet.
+ * Now Playing & Synced Lyrics sheet strictly matching Image 2 (middle & right screens):
+ * - Frosted atmospheric blurred backdrop
+ * - Circular album art with translucent glass halo ring
+ * - Interactive waveform seekbar (white unplayed, purple/magenta gradient played)
+ * - Circular frosted prev/next + large glowing purple play/pause
+ * - Curved bottom "Lyrics" arch handle smoothly switching to full-bleed synced lyrics view
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -137,23 +135,13 @@ fun NowPlayingSheet(
     val track = playback.currentTrack ?: return
     val isOwner = !track.bundled && track.userId == currentUserId
     val canDelete = track.canOwnerDelete(currentUserId)
+    val waveformPeaks = remember(track.id) { generateWaveformPeaksForSeed(track.id, 54) }
 
-    val topColor = remember(track.genre) {
-        when (track.genre.lowercase()) {
-            "eskista" -> GenreEskistaStart
-            "pop" -> GenrePopStart
-            "hip-hop" -> GenreHipHopStart
-            "mezmur" -> GenreMezmurStart
-            "reggae" -> GenreReggaeStart
-            else -> GenreTizitaStart
-        }
-    }
     val progress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    // Clean artwork stage toggles into synced lyrics on tap
-    var showLyricsStage by remember(track.id) { mutableStateOf(false) }
+    var showLyricsMode by remember(track.id) { mutableStateOf(false) }
     var showOverflowSheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var commentDraft by remember { mutableStateOf("") }
@@ -166,327 +154,459 @@ fun NowPlayingSheet(
         context.startActivity(Intent.createChooser(shareIntent, "Share track"))
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(topColor, Color(0xFF141414), MelodyCanvas)
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        // Minimal Header
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("now_playing_close"),
-            ) {
-                Icon(
-                    Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Collapse player",
-                    tint = MelodyTextPrimary,
-                    modifier = Modifier.size(30.dp),
-                )
-            }
-            Text(
-                text = track.genre.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MelodyTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            IconButton(
-                onClick = { showOverflowSheet = true },
-                modifier = Modifier.testTag("now_playing_more_button"),
-            ) {
-                Icon(
-                    Icons.Rounded.MoreVert,
-                    contentDescription = "More options",
-                    tint = MelodyTextPrimary,
-                )
-            }
-        }
-
-        // Artwork Stage (taps smoothly into Synced Lyrics)
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Blurred atmospheric artwork backdrop
+        CoverArt(
+            coverKey = track.coverKey,
+            contentDescription = "${track.title} ambient backdrop",
+            modifier = Modifier.fillMaxSize().blur(46.dp),
+            cornerRadius = 0.dp,
+        )
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(enabled = !showLyricsStage) { showLyricsStage = true }
-                .testTag("now_playing_artwork_stage"),
-        ) {
-            Crossfade(
-                targetState = showLyricsStage,
-                label = "artworkLyricsStage",
-                modifier = Modifier.fillMaxSize(),
-            ) { lyricsMode ->
-                if (lyricsMode) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        CoverArt(
-                            coverKey = track.coverKey,
-                            contentDescription = "${track.title} ambient backdrop",
-                            modifier = Modifier.fillMaxSize().blur(22.dp),
-                            cornerRadius = 16.dp,
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xB82D2638),
+                            Color(0xC9362C47),
+                            Color(0xD620192D),
+                            Color(0xE8130E1D),
+                        )
+                    )
+                ),
+        )
+
+        Crossfade(
+            targetState = showLyricsMode,
+            label = "nowPlayingLyricsCrossfade",
+            modifier = Modifier.fillMaxSize(),
+        ) { lyricsOpen ->
+            if (!lyricsOpen) {
+                // === NOW PLAYING VIEW ===
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // Header: circular frosted v | "Now Playing" | circular frosted ...
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.28f))
+                                .clickable(onClick = onDismiss)
+                                .testTag("now_playing_close"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Collapse player",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Text(
+                            text = "Now Playing",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                         )
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.Black.copy(alpha = 0.65f),
-                                            Color.Black.copy(alpha = 0.80f),
-                                        )
-                                    )
-                                ),
-                        )
-                        SyncedLyricsPanel(
-                            track = track,
-                            positionMs = playback.positionMs,
-                            offsetMs = offsetMs,
-                            onSeekTo = onSeekTo,
-                            onAdjustOffset = onAdjustOffset,
-                            modifier = Modifier.fillMaxSize().padding(top = 40.dp),
+                                .minimumInteractiveComponentSize()
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.28f))
+                                .clickable { showOverflowSheet = true }
+                                .testTag("now_playing_more_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.MoreHoriz,
+                                contentDescription = "More options",
+                                tint = Color.White,
+                            )
+                        }
+                    }
+
+                    // Circular Album Artwork inside translucent halo ring
+                    Box(
+                        modifier = Modifier
+                            .size(258.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.34f), CircleShape)
+                            .padding(14.dp)
+                            .clickable { showLyricsMode = true }
+                            .testTag("now_playing_artwork_stage"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CoverArt(
+                            coverKey = track.coverKey,
+                            contentDescription = track.title,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                            cornerRadius = 120.dp,
                         )
                     }
-                } else {
-                    CoverArt(
-                        coverKey = track.coverKey,
-                        contentDescription = track.title,
-                        modifier = Modifier.fillMaxSize(),
-                        cornerRadius = 16.dp,
-                    )
-                }
-            }
 
-            // Single subtle Art / Lyrics toggle pill
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .clickable { showLyricsStage = !showLyricsStage }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .testTag("toggle_hero_lyrics_art"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = if (showLyricsStage) Icons.Rounded.Image else Icons.Rounded.Lyrics,
-                        contentDescription = if (showLyricsStage) "Show artwork" else "Show synced lyrics",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = if (showLyricsStage) "Art" else "Lyrics",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                    )
-                }
-            }
-        }
-
-        // Bottom Player Controls Block
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Title, Artist & Like
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MelodyTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = buildString {
-                            append(track.artist)
-                            if (!track.featuredArtists.isNullOrBlank()) append(" ft. ${track.featuredArtists}")
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MelodyTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(
-                    onClick = { onToggleLike(track) },
-                    modifier = Modifier.testTag("now_playing_like_button"),
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isLiked) "Unlike" else "Like",
-                        tint = if (isLiked) MelodyGreen else MelodyTextPrimary,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-            }
-
-            // Clean Seek Slider + Time
-            Column {
-                Slider(
-                    value = progress,
-                    onValueChange = { frac ->
-                        onSeekTo((frac * playback.durationMs).toLong())
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.22f),
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("now_playing_seek_slider"),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        formatDuration(playback.positionMs),
-                        fontFamily = JetBrainsMonoFont,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MelodyTextSecondary,
-                    )
-                    Text(
-                        formatDuration(playback.durationMs),
-                        fontFamily = JetBrainsMonoFont,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MelodyTextSecondary,
-                    )
-                }
-            }
-
-            // Prominent Primary Transport Controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onToggleShuffle) {
-                    Icon(
-                        Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (playback.shuffleEnabled) MelodyGreen else MelodyTextSecondary,
-                    )
-                }
-                IconButton(onClick = onSkipPrevious) {
-                    Icon(
-                        Icons.Rounded.SkipPrevious,
-                        contentDescription = "Previous",
-                        tint = MelodyTextPrimary,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(66.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .clickable(onClick = onTogglePlay)
-                        .testTag("now_playing_play_pause"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                        tint = MelodyBlack,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                IconButton(onClick = onSkipNext) {
-                    Icon(
-                        Icons.Rounded.SkipNext,
-                        contentDescription = "Next",
-                        tint = MelodyTextPrimary,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                IconButton(onClick = onToggleRepeat) {
-                    Icon(
-                        Icons.Rounded.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (playback.repeatEnabled) MelodyGreen else MelodyTextSecondary,
-                    )
-                }
-            }
-
-            // Compact Secondary Actions Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        val next = if (playback.qualityMode == AudioQualityMode.ENHANCED) {
-                            AudioQualityMode.ORIGINAL
-                        } else {
-                            AudioQualityMode.ENHANCED
+                    // Title, Artist & flanking icons + Waveform + Controls + Curved Lyrics Arch
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            IconButton(
+                                onClick = { showOverflowSheet = true },
+                                modifier = Modifier.testTag("ab_toggle_compact"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LibraryMusic,
+                                    contentDescription = "Track options and DSP",
+                                    tint = if (playback.qualityMode == AudioQualityMode.ENHANCED) Color.White else MelodyTextSecondary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.80f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onToggleLike(track) },
+                                modifier = Modifier.testTag("now_playing_like_button"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (isLiked) "Unlike" else "Like",
+                                    tint = if (isLiked) MelodyMagenta else Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
                         }
-                        onQualityModeChange(next)
-                    },
-                    modifier = Modifier.testTag("ab_toggle_compact"),
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // Waveform Seekbar with flanking timestamps
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = formatDuration(playback.positionMs),
+                                fontFamily = JetBrainsMonoFont,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                            InteractiveWaveformSeekbar(
+                                peaks = waveformPeaks,
+                                progress = progress,
+                                gradientPlayed = true,
+                                onSeekFraction = { frac ->
+                                    onSeekTo((frac * playback.durationMs).toLong())
+                                },
+                                modifier = Modifier.weight(1f).testTag("now_playing_seek_slider"),
+                            )
+                            Text(
+                                text = formatDuration(playback.durationMs),
+                                fontFamily = JetBrainsMonoFont,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                        }
+
+                        Spacer(Modifier.height(18.dp))
+
+                        // Circular frosted Prev | glowing purple Play/Pause | frosted Next
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(26.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(50.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.28f))
+                                    .clickable(onClick = onSkipPrevious),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(26.dp))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .shadow(16.dp, CircleShape, ambientColor = MelodyPurple, spotColor = MelodyMagenta)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.24f))
+                                    .padding(5.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(MelodyPurpleBright, MelodyPurple, MelodyMagenta)))
+                                    .clickable(onClick = onTogglePlay)
+                                    .testTag("now_playing_play_pause"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(50.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.28f))
+                                    .clickable(onClick = onSkipNext),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(26.dp))
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // Bottom bar: Shuffle | Curved Frosted "Lyrics" Arch | Repeat
+                        Box(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                            CurvedLyricsArch(
+                                isTop = false,
+                                label = "Lyrics",
+                                onClick = { showLyricsMode = true },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .width(230.dp)
+                                    .height(50.dp)
+                                    .testTag("toggle_hero_lyrics_art"),
+                            )
+                            IconButton(
+                                onClick = onToggleShuffle,
+                                modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Shuffle,
+                                    contentDescription = "Shuffle",
+                                    tint = if (playback.shuffleEnabled) MelodyPurpleBright else Color.White,
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleRepeat,
+                                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Repeat,
+                                    contentDescription = "Repeat",
+                                    tint = if (playback.repeatEnabled) MelodyPurpleBright else Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // === FULL-BLEED SYNCED LYRICS VIEW (Image 2 right screen) ===
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(
-                        Icons.Rounded.AutoAwesome,
-                        contentDescription = if (playback.qualityMode == AudioQualityMode.ENHANCED) "Enhanced DSP active" else "Switch to Enhanced DSP",
-                        tint = if (playback.qualityMode == AudioQualityMode.ENHANCED) MelodyGreen else MelodyTextSecondary,
-                        modifier = Modifier.size(20.dp),
+                    // Top curved frosted "Lyrics" handle (tap to return to Now Playing)
+                    CurvedLyricsArch(
+                        isTop = true,
+                        label = "Lyrics",
+                        onClick = { showLyricsMode = false },
+                        modifier = Modifier
+                            .width(230.dp)
+                            .height(50.dp)
+                            .testTag("lyrics_top_arch_close"),
                     )
-                }
-                IconButton(
-                    onClick = onCycleSleepTimer,
-                    modifier = Modifier.testTag("sleep_timer_button"),
-                ) {
-                    Icon(
-                        Icons.Rounded.Timer,
-                        contentDescription = "Sleep timer",
-                        tint = if (playback.sleepTimerMinutes != null) MelodyGreen else MelodyTextSecondary,
-                        modifier = Modifier.size(20.dp),
+
+                    // Full-bleed centered synced lyrics stage
+                    SyncedLyricsPanel(
+                        track = track,
+                        positionMs = playback.positionMs,
+                        offsetMs = offsetMs,
+                        onSeekTo = onSeekTo,
+                        onAdjustOffset = onAdjustOffset,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
-                }
-                IconButton(onClick = { shareTrack() }) {
-                    Icon(
-                        Icons.Rounded.Share,
-                        contentDescription = "Share track",
-                        tint = MelodyTextSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(onClick = { showLyricsStage = !showLyricsStage }) {
-                    Icon(
-                        Icons.Rounded.Lyrics,
-                        contentDescription = "Toggle synced lyrics",
-                        tint = if (showLyricsStage) MelodyGreen else MelodyTextSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
+
+                    // Compact bottom controls matching Image 2 right screen
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            IconButton(onClick = { showOverflowSheet = true }) {
+                                Icon(Icons.Rounded.LibraryMusic, "Options", tint = Color.White, modifier = Modifier.size(21.dp))
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.80f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onToggleLike(track) }) {
+                                Icon(
+                                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (isLiked) "Unlike" else "Like",
+                                    tint = if (isLiked) MelodyMagenta else Color.White,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = formatDuration(playback.positionMs),
+                                fontFamily = JetBrainsMonoFont,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                            InteractiveWaveformSeekbar(
+                                peaks = waveformPeaks,
+                                progress = progress,
+                                gradientPlayed = true,
+                                onSeekFraction = { frac ->
+                                    onSeekTo((frac * playback.durationMs).toLong())
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = formatDuration(playback.durationMs),
+                                fontFamily = JetBrainsMonoFont,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onToggleShuffle) {
+                                Icon(
+                                    Icons.Rounded.Shuffle,
+                                    "Shuffle",
+                                    tint = if (playback.shuffleEnabled) MelodyPurpleBright else Color.White,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.28f))
+                                    .clickable(onClick = onSkipPrevious),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(24.dp))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(66.dp)
+                                    .shadow(14.dp, CircleShape, ambientColor = MelodyPurple, spotColor = MelodyMagenta)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.24f))
+                                    .padding(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(MelodyPurpleBright, MelodyPurple, MelodyMagenta)))
+                                    .clickable(onClick = onTogglePlay),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.28f))
+                                    .clickable(onClick = onSkipNext),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(24.dp))
+                            }
+                            IconButton(onClick = onToggleRepeat) {
+                                Icon(
+                                    Icons.Rounded.Repeat,
+                                    "Repeat",
+                                    tint = if (playback.repeatEnabled) MelodyPurpleBright else Color.White,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    // Overflow Options Sheet (secondary audio DSP toggle, sleep timer, share, comments, 24h delete rule)
+    // Overflow Options Sheet (DSP, Sleep timer, Share, Comments, 24h Delete Rule)
     if (showOverflowSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -526,18 +646,26 @@ fun NowPlayingSheet(
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
                                 .height(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) MelodyGreen else MelodySurfaceElevated)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (active) MelodyPurple else MelodySurfaceElevated)
                                 .clickable { onQualityModeChange(mode) }
                                 .testTag("ab_toggle_${mode.name.lowercase()}"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) MelodyBlack else MelodyTextPrimary,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (mode == AudioQualityMode.ENHANCED) {
+                                    Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                )
+                            }
                         }
                     }
                 }
@@ -562,7 +690,7 @@ fun NowPlayingSheet(
                     Text(
                         text = playback.sleepTimerMinutes?.let { "${it}m" } ?: "Off",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (playback.sleepTimerMinutes != null) MelodyGreen else MelodyTextSecondary,
+                        color = if (playback.sleepTimerMinutes != null) MelodyPurpleBright else MelodyTextSecondary,
                     )
                 }
 
@@ -618,7 +746,7 @@ fun NowPlayingSheet(
                     }
                 }
 
-                // Comments Section tucked neatly inside overflow sheet
+                // Comments
                 HorizontalDivider(color = MelodyDivider, thickness = 0.5.dp)
                 Text("Comments", style = MaterialTheme.typography.titleSmall, color = MelodyTextPrimary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -638,7 +766,7 @@ fun NowPlayingSheet(
                         },
                         modifier = Modifier.testTag("send_comment_button"),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, "Post comment", tint = MelodyGreen)
+                        Icon(Icons.AutoMirrored.Rounded.Send, "Post comment", tint = MelodyPurpleBright)
                     }
                 }
                 comments.take(5).forEach { comment ->
@@ -655,7 +783,7 @@ fun NowPlayingSheet(
                                 text = formatDuration(comment.timestampMs),
                                 fontFamily = JetBrainsMonoFont,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MelodyGreen,
+                                color = MelodyPurpleBright,
                                 modifier = Modifier.clickable {
                                     onSeekTo(comment.timestampMs)
                                     showOverflowSheet = false
@@ -695,6 +823,44 @@ fun NowPlayingSheet(
                     Text("Cancel", color = MelodyTextSecondary)
                 }
             },
+        )
+    }
+}
+
+/** Curved frosted glass "Lyrics" arch handle matching the exact top/bottom silhouette in Image 2. */
+@Composable
+private fun CurvedLyricsArch(
+    isTop: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val path = Path().apply {
+                if (isTop) {
+                    moveTo(0f, 0f)
+                    cubicTo(w * 0.22f, h, w * 0.78f, h, w, 0f)
+                    close()
+                } else {
+                    moveTo(0f, h)
+                    cubicTo(w * 0.22f, 0f, w * 0.78f, 0f, w, h)
+                    close()
+                }
+            }
+            drawPath(path = path, color = MelodyGlassSurface)
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            modifier = Modifier.padding(top = if (isTop) 0.dp else 10.dp, bottom = if (isTop) 10.dp else 0.dp),
         )
     }
 }

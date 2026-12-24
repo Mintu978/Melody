@@ -24,6 +24,8 @@ import com.example.data.NetworkMonitor
 import com.example.data.NetworkStatus
 import com.example.data.PendingUploadPrefill
 import com.example.data.Playlist
+import com.example.data.SpotifyImportProgress
+import com.example.data.SpotifyImportReport
 import com.example.data.Track
 import com.example.data.TrackComment
 import com.example.data.UserProfile
@@ -235,6 +237,23 @@ class MelodyViewModel(
 
     private val _syncedCommitSha = MutableStateFlow(CURRENT_COMMIT_SHA)
     val syncedCommitSha: StateFlow<String> = _syncedCommitSha.asStateFlow()
+
+    private val _selectedArtist = MutableStateFlow<String?>(null)
+    val selectedArtist: StateFlow<String?> = _selectedArtist.asStateFlow()
+
+    private val _followedArtists = MutableStateFlow<Set<String>>(emptySet())
+    val followedArtists: StateFlow<Set<String>> = _followedArtists.asStateFlow()
+
+    private val _isImportingCsv = MutableStateFlow(false)
+    val isImportingCsv: StateFlow<Boolean> = _isImportingCsv.asStateFlow()
+
+    private val _importProgress = MutableStateFlow(SpotifyImportProgress())
+    val importProgress: StateFlow<SpotifyImportProgress> = _importProgress.asStateFlow()
+
+    private val _importReport = MutableStateFlow<SpotifyImportReport?>(null)
+    val importReport: StateFlow<SpotifyImportReport?> = _importReport.asStateFlow()
+
+    private val spotifyImporter by lazy { repository.createSpotifyImporter() }
 
     private var timerJob: Job? = null
     private var sleepJob: Job? = null
@@ -671,6 +690,98 @@ class MelodyViewModel(
             _updateProgress.value = null
             _statusBanner.value = "Successful Commit Synced (${release.commitSha.take(7)})"
         }
+    }
+
+    fun openArtist(artistName: String) {
+        if (artistName.isNotBlank()) _selectedArtist.value = artistName
+    }
+
+    fun closeArtist() {
+        _selectedArtist.value = null
+    }
+
+    fun toggleFollowArtist(artistName: String) {
+        val current = _followedArtists.value
+        _followedArtists.value = if (artistName in current) current - artistName else current + artistName
+    }
+
+    fun clearImportReport() {
+        _importReport.value = null
+    }
+
+    fun importSpotifyCsvFromUrl(
+        sourceUrl: String,
+        maxRows: Int = 250,
+        updateExisting: Boolean = false,
+        kaggleUsername: String? = null,
+        kaggleKey: String? = null,
+    ) {
+        if (_isImportingCsv.value) return
+        val existingIds = currentKnownTrackIds()
+        viewModelScope.launch {
+            _isImportingCsv.value = true
+            _importReport.value = null
+            _importProgress.value = SpotifyImportProgress(statusText = "Starting CSV import over current connection...")
+            try {
+                spotifyImporter.importFromUrl(
+                    sourceUrl = sourceUrl,
+                    ownerUserId = currentUserId,
+                    existingTrackIds = existingIds,
+                    maxRows = maxRows.coerceIn(1, 5000),
+                    batchSize = 250,
+                    updateExisting = updateExisting,
+                    kaggleUsername = kaggleUsername,
+                    kaggleKey = kaggleKey,
+                    onProgress = { _importProgress.value = it },
+                ).onSuccess { report ->
+                    _importReport.value = report
+                    _statusBanner.value = "Imported ${report.addedCount} Spotify tracks (${report.skippedDuplicates} duplicates skipped)"
+                }.onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Spotify CSV import failed."
+                }
+            } finally {
+                _isImportingCsv.value = false
+            }
+        }
+    }
+
+    fun importSpotifyCsvFromUri(
+        context: Context,
+        uri: Uri,
+        maxRows: Int = 500,
+        updateExisting: Boolean = false,
+    ) {
+        if (_isImportingCsv.value) return
+        val existingIds = currentKnownTrackIds()
+        viewModelScope.launch {
+            _isImportingCsv.value = true
+            _importReport.value = null
+            _importProgress.value = SpotifyImportProgress(statusText = "Streaming selected CSV/ZIP...")
+            try {
+                spotifyImporter.importFromUri(
+                    context = context,
+                    uri = uri,
+                    ownerUserId = currentUserId,
+                    existingTrackIds = existingIds,
+                    maxRows = maxRows.coerceIn(1, 5000),
+                    batchSize = 250,
+                    updateExisting = updateExisting,
+                    onProgress = { _importProgress.value = it },
+                ).onSuccess { report ->
+                    _importReport.value = report
+                    _statusBanner.value = "Imported ${report.addedCount} tracks (${report.skippedDuplicates} skipped)"
+                }.onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "CSV file import failed."
+                }
+            } finally {
+                _isImportingCsv.value = false
+            }
+        }
+    }
+
+    private fun currentKnownTrackIds(): Set<String> = buildSet {
+        (publicTracksState.value as? DataUiState.Success)?.data?.forEach { add(it.id) }
+        (myUploadsState.value as? DataUiState.Success)?.data?.forEach { add(it.id) }
     }
 
     override fun onCleared() {

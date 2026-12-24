@@ -9,15 +9,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val MelodyDarkColorScheme = darkColorScheme(
-    primary = MelodyGreen,
-    onPrimary = MelodyBlack,
-    primaryContainer = Color(0xFF13331F),
-    onPrimaryContainer = MelodyGreenBright,
-    secondary = MelodyGreen,
-    onSecondary = MelodyBlack,
+    primary = MelodyPurpleBright,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF2D174D),
+    onPrimaryContainer = Color(0xFFE9D5FF),
+    secondary = MelodyMagenta,
+    onSecondary = Color.White,
     secondaryContainer = MelodySurfaceElevated,
     onSecondaryContainer = MelodyTextPrimary,
-    tertiary = MelodyTextSecondary,
+    tertiary = MelodyBlueGlow,
     onTertiary = MelodyBlack,
     background = MelodyCanvas,
     onBackground = MelodyTextPrimary,
@@ -37,11 +37,11 @@ private val MelodyDarkColorScheme = darkColorScheme(
 )
 
 val MelodyShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable

@@ -112,7 +112,7 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF193022), MelodyCanvas, MelodyCanvas)
+                    listOf(Color(0xFF281647), MelodyCanvas, MelodyCanvas)
                 )
             )
             .padding(horizontal = 16.dp),
@@ -227,17 +227,17 @@ fun ProfileScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (hasPendingUpdate) "Update Available" else "Updates & Data-Saver",
+                        text = if (hasPendingUpdate) "New Update Available" else "Updates",
                         style = MaterialTheme.typography.titleSmall,
                         color = MelodyTextPrimary,
                     )
                     Text(
-                        text = "${syncedCommitSha.take(7)} • ${networkStatus.transportLabel}",
+                        text = "v${syncedCommitSha.take(7)} • Download on any connection",
                         style = MaterialTheme.typography.bodySmall,
                         color = MelodyTextSecondary,
                     )
                 }
-                Text("Manage", style = MaterialTheme.typography.labelLarge, color = MelodyGreen)
+                Text("Open", style = MaterialTheme.typography.labelLarge, color = MelodyGreen)
             }
         }
 
