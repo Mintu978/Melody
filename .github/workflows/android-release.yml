@@ -31,9 +31,20 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
 
-      - name: Ensure Gradle wrapper is executable
-        run: chmod +x gradlew
+      - name: Select Gradle command
+        id: gradle_cmd
+        run: |
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            echo "cmd=./gradlew" >> "$GITHUB_OUTPUT"
+            echo "Using repository Gradle wrapper (./gradlew)"
+          else
+            echo "::notice::Gradle wrapper not found in repo; using setup-gradle (gradle 9.3.1)"
+            echo "cmd=gradle" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Restore debug keystore if missing
         run: |
@@ -57,6 +68,7 @@ jobs:
       - name: Build APK (Signed Release if secrets set, else Debug)
         id: build
         env:
+          GRADLE_CMD: ${{ steps.gradle_cmd.outputs.cmd }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -68,12 +80,12 @@ jobs:
             KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
             echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_FILE"
             export KEYSTORE_PATH="$KEYSTORE_FILE"
-            ./gradlew :app:assembleRelease --no-daemon --stacktrace
+            "$GRADLE_CMD" :app:assembleRelease --no-daemon --stacktrace
             SRC_APK="app/build/outputs/apk/release/app-release.apk"
             BUILD_TYPE="release"
           else
             echo "::notice::Release signing secrets not configured; building debug APK."
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            "$GRADLE_CMD" :app:assembleDebug --no-daemon --stacktrace
             SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
             BUILD_TYPE="debug"
           fi
