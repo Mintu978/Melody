@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#121212"/>
+  <circle cx="256" cy="256" r="184" fill="#1DB954"/>
+  <!-- Left & Right Equalizer Pulse Bars -->
+  <rect x="150" y="216" width="26" height="80" rx="13" fill="#121212"/>
+  <rect x="336" y="216" width="26" height="80" rx="13" fill="#121212"/>
+  <!-- Iconic Symmetric Soundwave M Mark -->
+  <path d="M204 316 L204 196 C204 182 222 176 230 187 L256 226 L282 187 C290 176 308 182 308 196 L308 316"
+        fill="none" stroke="#121212" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

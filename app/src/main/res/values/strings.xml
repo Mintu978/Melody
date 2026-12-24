@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Melody</string>
+    <string name="tagline">Stream, create, and master Amharic &amp; English music</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_ai">AI Lyrics</string>
+    <string name="original_audio">Original</string>
+    <string name="enhanced_audio">Enhanced</string>
+    <string name="lyrics_geez">አማርኛ</string>
+    <string name="lyrics_romanized">Roman</string>
+    <string name="lyrics_english">English</string>
+    <string name="upload_track">Upload Track</string>
+    <string name="transcribe_audio">Transcribe Audio</string>
+    <string name="generate_lyrics">Generate with AI</string>
+    <string name="updates_title">Commit Updates</string>
+    <string name="data_saver_title">Data-Saver Mode</string>
+    <string name="sign_out">Sign out</string>
+</resources>

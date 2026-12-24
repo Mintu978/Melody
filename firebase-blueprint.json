@@ -1,0 +1,187 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account preferences, network policy, and update state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in Melody." },
+        "email": { "type": "string", "description": "User email address (private to owner)." },
+        "bio": { "type": "string", "description": "Short creator biography." },
+        "photoUrl": { "type": "string", "description": "Profile avatar URL." },
+        "dataSaverMode": { "type": "boolean", "description": "Prefer low-bandwidth patches and previews on metered networks." },
+        "networkPolicy": { "type": "string", "enum": ["wifi_only", "metered_patch_ok"], "description": "Delta update download policy." },
+        "installedCommitSha": { "type": "string", "description": "Latest verified commit SHA synced on device." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "dataSaverMode", "networkPolicy", "installedCommitSha", "createdAt", "updatedAt"]
+    },
+    "Track": {
+      "title": "Track",
+      "description": "Music track uploaded by a creator or published to Melody.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Track title." },
+        "artist": { "type": "string", "description": "Artist or stage name." },
+        "featuredArtists": { "type": "string", "description": "Optional featured artists." },
+        "releaseType": { "type": "string", "enum": ["Single", "Album"], "description": "Release format." },
+        "genre": { "type": "string", "description": "Music genre (Tizita, Eskista, Pop, Hip-Hop, Mezmur, Reggae)." },
+        "language": { "type": "string", "enum": ["Amharic", "English", "Bilingual"], "description": "Primary lyric language." },
+        "visibility": { "type": "string", "enum": ["public", "unlisted", "private"], "description": "Track visibility status." },
+        "status": { "type": "string", "enum": ["processing", "live", "rejected"], "description": "Processing pipeline status." },
+        "explicit": { "type": "boolean", "description": "Explicit content flag." },
+        "durationMs": { "type": "integer", "description": "Duration in milliseconds." },
+        "bpm": { "type": "integer", "description": "Estimated tempo in BPM." },
+        "lufsTarget": { "type": "number", "description": "Non-destructive loudness target in LUFS." },
+        "coverKey": { "type": "string", "description": "Local path or bundled cover key." },
+        "localAudioPath": { "type": "string", "description": "Device-local path to untouched archival original audio." },
+        "sha256Hash": { "type": "string", "description": "SHA-256 checksum of original audio master." },
+        "lyricsGeez": { "type": "string", "description": "Lyrics in Amharic Ge'ez script." },
+        "lyricsRomanized": { "type": "string", "description": "Romanized Amharic lyrics." },
+        "lyricsEnglish": { "type": "string", "description": "English lyrics or translation." },
+        "lyricsLrc": { "type": "string", "description": "Timestamped LRC lyric cues." },
+        "lyricsOffsetMs": { "type": "integer", "description": "Manual line offset adjustment in milliseconds." },
+        "playCount": { "type": "integer", "description": "Total playback count." },
+        "likesCount": { "type": "integer", "description": "Total like count." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "title", "artist", "releaseType", "genre", "language", "visibility", "status", "explicit", "durationMs", "playCount", "likesCount", "createdAt", "updatedAt"]
+    },
+    "TrackComment": {
+      "title": "TrackComment",
+      "description": "Timestamped comment attached to a track.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Author Firebase Auth UID." },
+        "authorName": { "type": "string", "description": "Author display name." },
+        "trackId": { "type": "string", "description": "Parent track document ID." },
+        "trackVisibility": { "type": "string", "enum": ["public", "unlisted", "private"], "description": "Denormalized visibility for list query security." },
+        "body": { "type": "string", "description": "Comment text." },
+        "timestampMs": { "type": "integer", "description": "Optional audio timestamp in milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." }
+      },
+      "required": ["userId", "authorName", "trackId", "trackVisibility", "body", "createdAt"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "User-created playlist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Playlist name." },
+        "description": { "type": "string", "description": "Optional playlist description." },
+        "trackIds": { "type": "array", "description": "Ordered list of track IDs (max 100)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "name", "trackIds", "createdAt", "updatedAt"]
+    },
+    "LikedTrack": {
+      "title": "LikedTrack",
+      "description": "Reference to a track liked by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "trackId": { "type": "string", "description": "Liked track ID." },
+        "title": { "type": "string", "description": "Track title snapshot." },
+        "artist": { "type": "string", "description": "Track artist snapshot." },
+        "coverKey": { "type": "string", "description": "Cover artwork key." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." }
+      },
+      "required": ["userId", "trackId", "title", "artist", "coverKey", "createdAt"]
+    },
+    "LyricsDraft": {
+      "title": "LyricsDraft",
+      "description": "Saved AI-generated or transcribed lyrics draft in Amharic/English.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Draft song title." },
+        "language": { "type": "string", "enum": ["Amharic Ge'ez", "English", "Mixed"], "description": "Songwriting language." },
+        "genre": { "type": "string", "description": "Style or vibe." },
+        "mood": { "type": "string", "description": "Emotional tone." },
+        "bpm": { "type": "integer", "description": "Tempo in BPM." },
+        "topic": { "type": "string", "description": "Prompt topic or story." },
+        "lyricsGeez": { "type": "string", "description": "Amharic Ge'ez script lyrics." },
+        "lyricsRomanized": { "type": "string", "description": "Romanized Amharic lyrics." },
+        "lyricsEnglish": { "type": "string", "description": "English lyrics or translation." },
+        "lyricsLrc": { "type": "string", "description": "Timestamped LRC output." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "title", "language", "genre", "mood", "bpm", "topic", "createdAt", "updatedAt"]
+    },
+    "ListeningHistory": {
+      "title": "ListeningHistory",
+      "description": "User playback history entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "trackId": { "type": "string", "description": "Played track ID." },
+        "title": { "type": "string", "description": "Track title." },
+        "artist": { "type": "string", "description": "Track artist." },
+        "coverKey": { "type": "string", "description": "Cover key." },
+        "durationMs": { "type": "integer", "description": "Track duration in milliseconds." },
+        "playedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of playback." }
+      },
+      "required": ["userId", "trackId", "title", "artist", "coverKey", "durationMs", "playedAt"]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Verified commit-based release manifest published by CI/CD.",
+      "type": "object",
+      "properties": {
+        "commitSha": { "type": "string", "description": "Short or full Git commit SHA." },
+        "versionName": { "type": "string", "description": "Semantic version name." },
+        "versionCode": { "type": "integer", "description": "Monotonic build number." },
+        "channel": { "type": "string", "enum": ["stable", "beta"], "description": "Release channel." },
+        "buildStatus": { "type": "string", "enum": ["success", "failed"], "description": "CI build result." },
+        "patchType": { "type": "string", "description": "Delta patch type (bsdiff, catalog_diff, full)." },
+        "patchSizeBytes": { "type": "integer", "description": "Delta patch size in bytes." },
+        "fullSizeBytes": { "type": "integer", "description": "Full APK size in bytes." },
+        "sha256Hash": { "type": "string", "description": "SHA-256 verification digest." },
+        "releaseNotes": { "type": "string", "description": "Changelog summary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Release timestamp." }
+      },
+      "required": ["commitSha", "versionName", "versionCode", "channel", "buildStatus", "patchSizeBytes", "fullSizeBytes", "sha256Hash", "releaseNotes", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and mobile-data update preferences."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "User-created playlists."
+    },
+    "/users/{userId}/likedTracks/{trackId}": {
+      "schema": { "$ref": "#/entities/LikedTrack" },
+      "description": "Tracks liked by the user."
+    },
+    "/users/{userId}/lyricsDrafts/{draftId}": {
+      "schema": { "$ref": "#/entities/LyricsDraft" },
+      "description": "Saved AI songwriting and audio transcription drafts."
+    },
+    "/users/{userId}/listeningHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/ListeningHistory" },
+      "description": "Recently played tracks for Jump Back In."
+    },
+    "/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/Track" },
+      "description": "Creator-uploaded music tracks with visibility enforcement."
+    },
+    "/tracks/{trackId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/TrackComment" },
+      "description": "Timestamped track comments."
+    },
+    "/appReleases/{releaseId}": {
+      "schema": { "$ref": "#/entities/AppRelease" },
+      "description": "Read-only verified commit release manifests."
+    }
+  }
+}

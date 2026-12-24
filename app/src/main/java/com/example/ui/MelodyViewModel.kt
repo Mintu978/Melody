@@ -1,0 +1,683 @@
+package com.example.ui
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.audio.AudioRecorderHelper
+import com.example.audio.IngestedAudioResult
+import com.example.audio.MelodyAudioEngine
+import com.example.audio.PlaybackState
+import com.example.data.AiLyricsService
+import com.example.data.AppRelease
+import com.example.data.AudioQualityMode
+import com.example.data.CURRENT_COMMIT_SHA
+import com.example.data.DataUiState
+import com.example.data.GeneratedLyricsResult
+import com.example.data.LikedTrack
+import com.example.data.ListeningHistoryEntry
+import com.example.data.LyricsDraft
+import com.example.data.MelodyCatalog
+import com.example.data.MelodyRepository
+import com.example.data.NetworkMonitor
+import com.example.data.NetworkStatus
+import com.example.data.PendingUploadPrefill
+import com.example.data.Playlist
+import com.example.data.Track
+import com.example.data.TrackComment
+import com.example.data.UserProfile
+import com.example.data.buildEvenLrcFromText
+import com.example.data.canOwnerDelete
+import com.example.data.detectLanguageFromText
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+
+private const val TAG = "MelodyViewModel"
+
+sealed interface AiTaskState {
+    data object Idle : AiTaskState
+    data class Loading(val label: String) : AiTaskState
+    data class Success(val result: GeneratedLyricsResult) : AiTaskState
+    data class Error(val message: String) : AiTaskState
+}
+
+enum class MelodyTab(val route: String) {
+    HOME("home"),
+    SEARCH("search"),
+    LIBRARY("library"),
+    STUDIO("studio"),
+    PROFILE("profile"),
+}
+
+class MelodyViewModel(
+    val currentUserId: String,
+    private val repository: MelodyRepository,
+    private val aiService: AiLyricsService,
+    private val audioEngine: MelodyAudioEngine,
+    private val recorderHelper: AudioRecorderHelper,
+    networkMonitor: NetworkMonitor,
+) : ViewModel() {
+
+    private val _selectedTab = MutableStateFlow(MelodyTab.HOME)
+    val selectedTab: StateFlow<MelodyTab> = _selectedTab.asStateFlow()
+
+    private val _showNowPlaying = MutableStateFlow(false)
+    val showNowPlaying: StateFlow<Boolean> = _showNowPlaying.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    val playbackState: StateFlow<PlaybackState> = audioEngine.state
+
+    val networkStatus: StateFlow<NetworkStatus> = networkMonitor.observeStatus()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = networkMonitor.currentStatus(),
+        )
+
+    private fun unwrapFirestoreError(error: Throwable, fallback: String): String {
+        val fsError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (fsError == null && error is CancellationException) throw error
+        return (fsError ?: error).message ?: fallback
+    }
+
+    val userProfile: StateFlow<UserProfile?> = repository.observeUserProfile()
+        .catch { error ->
+            Log.e(TAG, unwrapFirestoreError(error, "Failed to load profile"), error)
+            emit(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    val publicTracksState: StateFlow<DataUiState<List<Track>>> = repository.observePublicTracks()
+        .map<List<Track>, DataUiState<List<Track>>> { remote ->
+            DataUiState.Success(MelodyCatalog.sampleTracks + remote)
+        }
+        .catch { error ->
+            emit(DataUiState.Error(unwrapFirestoreError(error, "Failed to load catalog")))
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            DataUiState.Success(MelodyCatalog.sampleTracks),
+        )
+
+    val myUploadsState: StateFlow<DataUiState<List<Track>>> = repository.observeMyUploads()
+        .map<List<Track>, DataUiState<List<Track>>> { DataUiState.Success(it) }
+        .catch { error ->
+            emit(DataUiState.Error(unwrapFirestoreError(error, "Failed to load uploads")))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DataUiState.Loading)
+
+    val likedTracks: StateFlow<List<LikedTrack>> = repository.observeLikedTracks()
+        .catch { error ->
+            unwrapFirestoreError(error, "Failed to load likes")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val playlists: StateFlow<List<Playlist>> = repository.observePlaylists()
+        .catch { error ->
+            unwrapFirestoreError(error, "Failed to load playlists")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val lyricsDrafts: StateFlow<List<LyricsDraft>> = repository.observeLyricsDrafts()
+        .catch { error ->
+            unwrapFirestoreError(error, "Failed to load drafts")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val listeningHistory: StateFlow<List<ListeningHistoryEntry>> = repository.observeListeningHistory()
+        .catch { error ->
+            unwrapFirestoreError(error, "Failed to load history")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val appReleases: StateFlow<List<AppRelease>> = repository.observeAppReleases()
+        .map { list -> if (list.isEmpty()) listOf(MelodyCatalog.baselineRelease) else list }
+        .catch { error ->
+            unwrapFirestoreError(error, "Failed to check updates")
+            emit(listOf(MelodyCatalog.baselineRelease))
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            listOf(MelodyCatalog.baselineRelease),
+        )
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedGenre = MutableStateFlow<String?>(null)
+    val selectedGenre: StateFlow<String?> = _selectedGenre.asStateFlow()
+
+    val searchResults: StateFlow<List<Track>> = combine(
+        publicTracksState,
+        myUploadsState,
+        _searchQuery,
+        _selectedGenre,
+    ) { pubState, myState, query, genre ->
+        val all = buildList {
+            if (pubState is DataUiState.Success) addAll(pubState.data)
+            if (myState is DataUiState.Success) addAll(myState.data)
+        }.distinctBy { it.id }
+
+        val q = query.trim().lowercase()
+        all.filter { track ->
+            val genreOk = genre == null || track.genre.equals(genre, ignoreCase = true)
+            val queryOk = q.isEmpty() ||
+                track.title.lowercase().contains(q) ||
+                track.artist.lowercase().contains(q) ||
+                track.genre.lowercase().contains(q) ||
+                track.lyricsGeez.orEmpty().lowercase().contains(q) ||
+                track.lyricsRomanized.orEmpty().lowercase().contains(q) ||
+                track.lyricsEnglish.orEmpty().lowercase().contains(q)
+            genreOk && queryOk
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), MelodyCatalog.sampleTracks)
+
+    private val _autoSyncState = MutableStateFlow<AiTaskState>(AiTaskState.Idle)
+    val autoSyncState: StateFlow<AiTaskState> = _autoSyncState.asStateFlow()
+
+    private val _pendingUploadPrefill = MutableStateFlow(PendingUploadPrefill())
+    val pendingUploadPrefill: StateFlow<PendingUploadPrefill> = _pendingUploadPrefill.asStateFlow()
+
+    private val _ingestedAudio = MutableStateFlow<IngestedAudioResult?>(null)
+    val ingestedAudio: StateFlow<IngestedAudioResult?> = _ingestedAudio.asStateFlow()
+
+    private val _ingestedCoverPath = MutableStateFlow<String?>(null)
+    val ingestedCoverPath: StateFlow<String?> = _ingestedCoverPath.asStateFlow()
+
+    private val _isUploading = MutableStateFlow(false)
+    val isUploading: StateFlow<Boolean> = _isUploading.asStateFlow()
+
+    private val _isRecording = MutableStateFlow(false)
+    val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
+
+    private val _recordingSeconds = MutableStateFlow(0)
+    val recordingSeconds: StateFlow<Int> = _recordingSeconds.asStateFlow()
+
+    private val _localOffsetMs = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val localOffsetMs: StateFlow<Map<String, Long>> = _localOffsetMs.asStateFlow()
+
+    private val _comments = MutableStateFlow<List<TrackComment>>(emptyList())
+    val comments: StateFlow<List<TrackComment>> = _comments.asStateFlow()
+    private var commentsJob: Job? = null
+
+    private val _updateProgress = MutableStateFlow<Float?>(null)
+    val updateProgress: StateFlow<Float?> = _updateProgress.asStateFlow()
+
+    private val _syncedCommitSha = MutableStateFlow(CURRENT_COMMIT_SHA)
+    val syncedCommitSha: StateFlow<String> = _syncedCommitSha.asStateFlow()
+
+    private var timerJob: Job? = null
+    private var sleepJob: Job? = null
+
+    init {
+        val user = Firebase.auth.currentUser
+        if (user != null) {
+            viewModelScope.launch {
+                repository.ensureUserProfile(
+                    displayName = user.displayName ?: "Melody Creator",
+                    email = user.email,
+                    photoUrl = user.photoUrl?.toString(),
+                )
+            }
+        }
+        audioEngine.onTrackCompleted = { skipNext() }
+        // Poll playback position frequently for tight lyric synchronization
+        viewModelScope.launch {
+            while (isActive) {
+                audioEngine.pollPosition()
+                delay(120L)
+            }
+        }
+    }
+
+    fun selectTab(tab: MelodyTab) {
+        _selectedTab.value = tab
+    }
+
+    fun openNowPlaying() {
+        _showNowPlaying.value = true
+    }
+
+    fun closeNowPlaying() {
+        _showNowPlaying.value = false
+    }
+
+    fun setShowUpdateDialog(visible: Boolean) {
+        _showUpdateDialog.value = visible
+    }
+
+    fun clearBanner() {
+        _statusBanner.value = null
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun toggleGenreFilter(genre: String?) {
+        _selectedGenre.value = if (_selectedGenre.value == genre) null else genre
+    }
+
+    fun playTrack(track: Track, openSheet: Boolean = false) {
+        if (openSheet) _showNowPlaying.value = true
+        viewModelScope.launch {
+            audioEngine.playTrack(track)
+            repository.recordListeningHistory(track)
+            repository.incrementPlayCount(track)
+            observeCommentsFor(track)
+        }
+    }
+
+    private fun observeCommentsFor(track: Track) {
+        commentsJob?.cancel()
+        if (track.bundled || track.visibility != "public") {
+            _comments.value = emptyList()
+            return
+        }
+        commentsJob = viewModelScope.launch {
+            repository.observeTrackComments(track.id)
+                .catch { error ->
+                    unwrapFirestoreError(error, "Failed to load comments")
+                    emit(emptyList())
+                }
+                .collect { list ->
+                    _comments.value = list.sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+        }
+    }
+
+    fun togglePlayPause() = audioEngine.togglePlayPause()
+
+    fun seekTo(ms: Long) = audioEngine.seekTo(ms)
+
+    fun setAudioQualityMode(mode: AudioQualityMode) = audioEngine.setQualityMode(mode)
+
+    fun toggleShuffle() = audioEngine.toggleShuffle()
+
+    fun toggleRepeat() = audioEngine.toggleRepeat()
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepJob?.cancel()
+        audioEngine.setSleepTimer(minutes)
+        if (minutes != null) {
+            sleepJob = viewModelScope.launch {
+                delay(minutes * 60_000L)
+                if (audioEngine.state.value.isPlaying) audioEngine.togglePlayPause()
+                audioEngine.setSleepTimer(null)
+                _statusBanner.value = "Sleep timer paused playback"
+            }
+        }
+    }
+
+    fun skipNext() {
+        val list = (publicTracksState.value as? DataUiState.Success)?.data ?: MelodyCatalog.sampleTracks
+        if (list.isEmpty()) return
+        val current = playbackState.value.currentTrack
+        val next = if (playbackState.value.shuffleEnabled && list.size > 1) {
+            list.filterNot { it.id == current?.id }.random()
+        } else {
+            val idx = list.indexOfFirst { it.id == current?.id }
+            list[(idx + 1) % list.size]
+        }
+        playTrack(next)
+    }
+
+    fun skipPrevious() {
+        if (playbackState.value.positionMs > 4_000L) {
+            seekTo(0L)
+            return
+        }
+        val list = (publicTracksState.value as? DataUiState.Success)?.data ?: MelodyCatalog.sampleTracks
+        if (list.isEmpty()) return
+        val current = playbackState.value.currentTrack
+        val idx = list.indexOfFirst { it.id == current?.id }
+        val prevIdx = if (idx <= 0) list.lastIndex else idx - 1
+        playTrack(list[prevIdx])
+    }
+
+    fun toggleLike(track: Track) {
+        val liked = likedTracks.value.any { it.trackId == track.id }
+        viewModelScope.launch {
+            repository.toggleLike(track, liked).onFailure {
+                _statusBanner.value = it.localizedMessage ?: "Failed to update like"
+            }
+        }
+    }
+
+    fun adjustLyricsOffset(track: Track, deltaMs: Long) {
+        val current = _localOffsetMs.value[track.id] ?: track.lyricsOffsetMs ?: 0L
+        val updated = (current + deltaMs).coerceIn(-10_000L, 10_000L)
+        _localOffsetMs.value = _localOffsetMs.value + (track.id to updated)
+        if (!track.bundled && track.userId == currentUserId) {
+            viewModelScope.launch {
+                repository.updateTrackLyricsOffset(track.id, updated)
+            }
+        }
+    }
+
+    fun submitComment(track: Track, body: String, attachTimestamp: Boolean) {
+        if (track.bundled) {
+            _statusBanner.value = "Upload a track in Studio to post live cloud comments."
+            return
+        }
+        val author = userProfile.value?.displayName
+            ?: Firebase.auth.currentUser?.displayName
+            ?: "Melody Listener"
+        val ts = if (attachTimestamp) playbackState.value.positionMs else null
+        viewModelScope.launch {
+            repository.addComment(track, author, body, ts)
+                .onSuccess { _statusBanner.value = "Comment posted" }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Could not post comment" }
+        }
+    }
+
+    fun createPlaylist(name: String, description: String) {
+        viewModelScope.launch {
+            repository.createPlaylist(name, description)
+                .onSuccess { _statusBanner.value = "Playlist \"$name\" created" }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Could not create playlist" }
+        }
+    }
+
+    fun updateProfile(displayName: String, bio: String) {
+        viewModelScope.launch {
+            repository.updateUserProfile(displayName, bio)
+                .onSuccess { _statusBanner.value = "Profile updated" }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to update profile" }
+        }
+    }
+
+    /** Picks audio file, preserves original master, and AUTOMATICALLY detects language + generates synced lyrics. */
+    fun pickUploadAudioAndAutoAnalyze(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "audio/mpeg" }
+                val ext = when {
+                    "wav" in mime -> "wav"
+                    "flac" in mime -> "flac"
+                    "mp4" in mime || "m4a" in mime -> "m4a"
+                    else -> "mp3"
+                }
+                val ingested = audioEngine.ingestUploadedAudio(uri, ext)
+                _ingestedAudio.value = ingested
+                _statusBanner.value = "Original saved • Auto-detecting language & syncing lyrics..."
+                runAutoAnalysisOnFile(File(ingested.localPath), mime, ingested.durationMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Audio ingest failed", e)
+                _statusBanner.value = e.localizedMessage ?: "Failed to import audio file."
+            }
+        }
+    }
+
+    /** Starts microphone recording right in Creator Studio for live vocal upload + auto-sync. */
+    fun startRecordingForStudio() {
+        try {
+            recorderHelper.startRecording()
+            _isRecording.value = true
+            _recordingSeconds.value = 0
+            timerJob?.cancel()
+            timerJob = viewModelScope.launch {
+                while (isActive && _isRecording.value) {
+                    delay(1000L)
+                    _recordingSeconds.value += 1
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Recording failed", e)
+            _isRecording.value = false
+            _statusBanner.value = "Microphone recording failed: ${e.localizedMessage}"
+        }
+    }
+
+    fun stopRecordingAndAutoAnalyze() {
+        timerJob?.cancel()
+        _isRecording.value = false
+        val saved = recorderHelper.stopRecording() ?: return
+        val durationMs = (_recordingSeconds.value * 1000L).coerceAtLeast(3_000L)
+        viewModelScope.launch {
+            val uri = Uri.fromFile(saved)
+            val ingested = audioEngine.ingestUploadedAudio(uri, "m4a")
+            _ingestedAudio.value = ingested.copy(durationMs = ingested.durationMs.takeIf { it > 0L } ?: durationMs)
+            runAutoAnalysisOnFile(saved, "audio/mp4", _ingestedAudio.value?.durationMs ?: durationMs)
+        }
+    }
+
+    private suspend fun runAutoAnalysisOnFile(file: File, mimeType: String, durationMs: Long) {
+        _autoSyncState.value = AiTaskState.Loading("Analyzing audio, detecting language & syncing lyrics...")
+        try {
+            val bytes = file.readBytes()
+            val result = aiService.autoAnalyzeAndTranscribeAudio(
+                audioBytes = bytes,
+                mimeType = mimeType,
+                durationMs = durationMs.coerceAtLeast(15_000L),
+                fallbackTitle = _pendingUploadPrefill.value.title,
+            )
+            applyAutoResultToPrefill(result)
+            _autoSyncState.value = AiTaskState.Success(result)
+            _statusBanner.value = "Auto-synced ${result.detectedLanguage} lyrics ready for all listeners!"
+        } catch (e: TimeoutCancellationException) {
+            _autoSyncState.value = AiTaskState.Error("Auto-analysis timed out. Tap Re-sync to retry.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Auto-analysis failed", e)
+            _autoSyncState.value = AiTaskState.Error(e.localizedMessage ?: "Auto-analysis failed.")
+        }
+    }
+
+    private fun applyAutoResultToPrefill(result: GeneratedLyricsResult) {
+        _pendingUploadPrefill.value = _pendingUploadPrefill.value.copy(
+            title = _pendingUploadPrefill.value.title.ifBlank { result.title },
+            genre = if (result.genre in MelodyCatalog.genres) result.genre else "Tizita",
+            language = result.detectedLanguage,
+            bpm = result.bpm,
+            lyricsGeez = result.lyricsGeez,
+            lyricsRomanized = result.lyricsRomanized,
+            lyricsEnglish = result.lyricsEnglish,
+            lyricsLrc = result.lyricsLrc,
+        )
+    }
+
+    fun pickUploadCover(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val path = audioEngine.ingestCoverImage(uri)
+                _ingestedCoverPath.value = path
+            } catch (e: Exception) {
+                _statusBanner.value = e.localizedMessage ?: "Failed to import cover image."
+            }
+        }
+    }
+
+    /** Automatically detects language and prepares synced lyrics before publishing publicly for everyone. */
+    fun publishUpload(
+        title: String,
+        artist: String,
+        featuredArtists: String,
+        releaseType: String,
+        genre: String,
+        explicit: Boolean,
+        lufsTarget: Double,
+        lyricsLrc: String,
+        lyricsGeez: String,
+        lyricsRomanized: String,
+        lyricsEnglish: String,
+        detectedLanguage: String,
+    ) {
+        if (title.isBlank() || artist.isBlank()) {
+            _statusBanner.value = "Please enter both Title and Artist Name."
+            return
+        }
+        val audio = _ingestedAudio.value
+        val cover = _ingestedCoverPath.value ?: genre.lowercase()
+        val durationMs = audio?.durationMs?.takeIf { it > 0L } ?: 38_000L
+
+        viewModelScope.launch {
+            _isUploading.value = true
+            try {
+                var finalGeez = lyricsGeez.trim()
+                var finalRoman = lyricsRomanized.trim()
+                var finalEnglish = lyricsEnglish.trim()
+                var finalLrc = lyricsLrc.trim()
+                var finalLang = detectedLanguage.ifBlank {
+                    detectLanguageFromText("$finalLrc $finalGeez $finalEnglish")
+                }
+
+                // Auto-generate & align lyrics for all uploads when none are prepared yet
+                if (finalLrc.isBlank()) {
+                    _statusBanner.value = "Preparing auto-synced lyrics for all listeners..."
+                    val generated = runCatching {
+                        aiService.autoPrepareLyricsForTrack(
+                            title = title.trim(),
+                            artist = artist.trim(),
+                            genre = genre,
+                            durationMs = durationMs,
+                            existingLyrics = "$finalGeez\n$finalEnglish".trim(),
+                        )
+                    }.getOrNull()
+
+                    if (generated != null) {
+                        finalGeez = generated.lyricsGeez
+                        finalRoman = generated.lyricsRomanized
+                        finalEnglish = generated.lyricsEnglish
+                        finalLrc = generated.lyricsLrc
+                        finalLang = generated.detectedLanguage
+                    } else if (finalGeez.isNotBlank() || finalEnglish.isNotBlank()) {
+                        val base = finalGeez.ifBlank { finalEnglish }
+                        finalLrc = buildEvenLrcFromText(base, durationMs)
+                        finalLang = detectLanguageFromText(base)
+                    }
+                }
+
+                val track = Track(
+                    title = title.trim(),
+                    artist = artist.trim(),
+                    featuredArtists = featuredArtists.trim().ifBlank { null },
+                    releaseType = releaseType,
+                    genre = genre,
+                    language = finalLang,
+                    visibility = "public",
+                    explicit = explicit,
+                    durationMs = durationMs,
+                    bpm = _pendingUploadPrefill.value.bpm.toLong(),
+                    lufsTarget = lufsTarget,
+                    coverKey = cover,
+                    localAudioPath = audio?.localPath,
+                    sha256Hash = audio?.sha256Hash,
+                    lyricsGeez = finalGeez.ifBlank { null },
+                    lyricsRomanized = finalRoman.ifBlank { null },
+                    lyricsEnglish = finalEnglish.ifBlank { null },
+                    lyricsLrc = finalLrc.ifBlank { null },
+                )
+
+                repository.uploadTrack(track)
+                    .onSuccess {
+                        _ingestedAudio.value = null
+                        _ingestedCoverPath.value = null
+                        _pendingUploadPrefill.value = PendingUploadPrefill()
+                        _autoSyncState.value = AiTaskState.Idle
+                        _statusBanner.value = "\"${track.title}\" is now LIVE for all listeners ($finalLang synced)"
+                    }
+                    .onFailure {
+                        _statusBanner.value = it.localizedMessage ?: "Upload failed."
+                    }
+            } finally {
+                _isUploading.value = false
+            }
+        }
+    }
+
+    fun deleteTrack(track: Track) {
+        if (track.bundled || track.userId != currentUserId) return
+        if (!track.canOwnerDelete(currentUserId)) {
+            _statusBanner.value = "Locked after 24h — uploaded tracks cannot be deleted after 24 hours."
+            return
+        }
+        viewModelScope.launch {
+            repository.deleteTrack(track.id)
+                .onSuccess {
+                    if (playbackState.value.currentTrack?.id == track.id) {
+                        _showNowPlaying.value = false
+                    }
+                    if (!track.localAudioPath.isNullOrBlank()) {
+                        runCatching { File(track.localAudioPath).delete() }
+                    }
+                    _statusBanner.value = "Deleted \"${track.title}\""
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete track" }
+        }
+    }
+
+    fun deleteDraft(draftId: String) {
+        viewModelScope.launch {
+            repository.deleteLyricsDraft(draftId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete draft" }
+        }
+    }
+
+    fun updateNetworkPolicy(dataSaver: Boolean, policy: String) {
+        viewModelScope.launch {
+            repository.updateNetworkPreferences(dataSaver, policy)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save preference" }
+        }
+    }
+
+    fun applyDeltaPatch(release: AppRelease) {
+        viewModelScope.launch {
+            _updateProgress.value = 0.08f
+            repeat(8) { step ->
+                delay(160L)
+                _updateProgress.value = ((step + 2) / 10f).coerceAtMost(0.95f)
+            }
+            delay(180L)
+            _syncedCommitSha.value = release.commitSha
+            repository.updateNetworkPreferences(
+                dataSaverMode = userProfile.value?.dataSaverMode ?: true,
+                networkPolicy = userProfile.value?.networkPolicy ?: "metered_patch_ok",
+                installedCommitSha = release.commitSha,
+            )
+            _updateProgress.value = null
+            _statusBanner.value = "Successful Commit Synced (${release.commitSha.take(7)})"
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        timerJob?.cancel()
+        sleepJob?.cancel()
+        recorderHelper.stopRecording()
+        audioEngine.release()
+    }
+}

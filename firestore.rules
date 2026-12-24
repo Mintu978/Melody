@@ -1,0 +1,299 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 200)) &&
+        (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 400)) &&
+        (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.dataSaverMode is bool &&
+        data.networkPolicy in ['wifi_only', 'metered_patch_ok'] &&
+        data.installedCommitSha is string && data.installedCommitSha.size() >= 1 && data.installedCommitSha.size() <= 64 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTrack(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120 &&
+        (!('featuredArtists' in data) || data.featuredArtists == null || (data.featuredArtists is string && data.featuredArtists.size() <= 200)) &&
+        data.releaseType in ['Single', 'Album'] &&
+        data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 40 &&
+        data.language in ['Amharic', 'English', 'Bilingual'] &&
+        data.visibility in ['public', 'unlisted', 'private'] &&
+        data.status in ['processing', 'live', 'rejected'] &&
+        data.explicit is bool &&
+        data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 14400000 &&
+        (!('bpm' in data) || data.bpm == null || (data.bpm is int && data.bpm >= 0 && data.bpm <= 300)) &&
+        (!('lufsTarget' in data) || data.lufsTarget == null || (data.lufsTarget is number && data.lufsTarget >= -40 && data.lufsTarget <= 0)) &&
+        (!('coverKey' in data) || data.coverKey == null || (data.coverKey is string && data.coverKey.size() <= 500)) &&
+        (!('localAudioPath' in data) || data.localAudioPath == null || (data.localAudioPath is string && data.localAudioPath.size() <= 500)) &&
+        (!('sha256Hash' in data) || data.sha256Hash == null || (data.sha256Hash is string && data.sha256Hash.size() <= 128)) &&
+        (!('lyricsGeez' in data) || data.lyricsGeez == null || (data.lyricsGeez is string && data.lyricsGeez.size() <= 20000)) &&
+        (!('lyricsRomanized' in data) || data.lyricsRomanized == null || (data.lyricsRomanized is string && data.lyricsRomanized.size() <= 20000)) &&
+        (!('lyricsEnglish' in data) || data.lyricsEnglish == null || (data.lyricsEnglish is string && data.lyricsEnglish.size() <= 20000)) &&
+        (!('lyricsLrc' in data) || data.lyricsLrc == null || (data.lyricsLrc is string && data.lyricsLrc.size() <= 30000)) &&
+        (!('lyricsOffsetMs' in data) || data.lyricsOffsetMs == null || (data.lyricsOffsetMs is int && data.lyricsOffsetMs >= -60000 && data.lyricsOffsetMs <= 60000)) &&
+        data.playCount is int && data.playCount >= 0 &&
+        data.likesCount is int && data.likesCount >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComment(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.trackId is string && isValidId(data.trackId) &&
+        data.trackVisibility in ['public', 'unlisted', 'private'] &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        (!('timestampMs' in data) || data.timestampMs == null || (data.timestampMs is int && data.timestampMs >= 0 && data.timestampMs <= 14400000)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPlaylist(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 300)) &&
+        data.trackIds is list && data.trackIds.size() <= 100 &&
+        (data.trackIds.size() == 0 || data.trackIds[0] is string) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLikedTrack(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.trackId is string && isValidId(data.trackId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120 &&
+        data.coverKey is string && data.coverKey.size() <= 500 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLyricsDraft(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.language in ["Amharic Ge'ez", "English", "Mixed"] &&
+        data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 60 &&
+        data.mood is string && data.mood.size() >= 1 && data.mood.size() <= 60 &&
+        data.bpm is int && data.bpm >= 40 && data.bpm <= 240 &&
+        data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 500 &&
+        (!('lyricsGeez' in data) || data.lyricsGeez == null || (data.lyricsGeez is string && data.lyricsGeez.size() <= 20000)) &&
+        (!('lyricsRomanized' in data) || data.lyricsRomanized == null || (data.lyricsRomanized is string && data.lyricsRomanized.size() <= 20000)) &&
+        (!('lyricsEnglish' in data) || data.lyricsEnglish == null || (data.lyricsEnglish is string && data.lyricsEnglish.size() <= 20000)) &&
+        (!('lyricsLrc' in data) || data.lyricsLrc == null || (data.lyricsLrc is string && data.lyricsLrc.size() <= 30000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHistoryEntry(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.trackId is string && isValidId(data.trackId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120 &&
+        data.coverKey is string && data.coverKey.size() <= 500 &&
+        data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 14400000 &&
+        isValidTimestamp(data.playedAt);
+    }
+
+    // --- /users/{userId} (strictly owner-isolated PII) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'dataSaverMode', 'networkPolicy', 'installedCommitSha', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'bio', 'photoUrl', 'dataSaverMode', 'networkPolicy', 'installedCommitSha', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'bio', 'photoUrl', 'dataSaverMode', 'networkPolicy', 'installedCommitSha', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /playlists/{playlistId} {
+        allow get: if isValidId(playlistId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(playlistId) &&
+          isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'name', 'trackIds', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'description', 'trackIds', 'createdAt', 'updatedAt']) &&
+          isValidPlaylist(incoming());
+
+        allow update: if isValidId(playlistId) &&
+          isOwner(userId) &&
+          isValidPlaylist(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'trackIds', 'updatedAt']);
+
+        allow delete: if isValidId(playlistId) && isOwner(userId);
+      }
+
+      match /likedTracks/{trackId} {
+        allow get: if isValidId(trackId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(trackId) &&
+          isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().trackId == trackId &&
+          incoming().keys().hasAll(['userId', 'trackId', 'title', 'artist', 'coverKey', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'trackId', 'title', 'artist', 'coverKey', 'createdAt']) &&
+          isValidLikedTrack(incoming());
+
+        allow update: if false;
+        allow delete: if isValidId(trackId) && isOwner(userId);
+      }
+
+      match /lyricsDrafts/{draftId} {
+        allow get: if isValidId(draftId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(draftId) &&
+          isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'title', 'language', 'genre', 'mood', 'bpm', 'topic', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'language', 'genre', 'mood', 'bpm', 'topic', 'lyricsGeez', 'lyricsRomanized', 'lyricsEnglish', 'lyricsLrc', 'createdAt', 'updatedAt']) &&
+          isValidLyricsDraft(incoming());
+
+        allow update: if isValidId(draftId) &&
+          isOwner(userId) &&
+          isValidLyricsDraft(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'language', 'genre', 'mood', 'bpm', 'topic', 'lyricsGeez', 'lyricsRomanized', 'lyricsEnglish', 'lyricsLrc', 'updatedAt']);
+
+        allow delete: if isValidId(draftId) && isOwner(userId);
+      }
+
+      match /listeningHistory/{entryId} {
+        allow get: if isValidId(entryId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(entryId) &&
+          isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'trackId', 'title', 'artist', 'coverKey', 'durationMs', 'playedAt']) &&
+          incoming().keys().hasOnly(['userId', 'trackId', 'title', 'artist', 'coverKey', 'durationMs', 'playedAt']) &&
+          isValidHistoryEntry(incoming());
+
+        allow update: if false;
+        allow delete: if isValidId(entryId) && isOwner(userId);
+      }
+    }
+
+    // --- /tracks/{trackId} ---
+    match /tracks/{trackId} {
+      allow get: if isValidId(trackId) && isSignedIn() && (
+        existing().userId == request.auth.uid || existing().visibility == 'public'
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || resource.data.visibility == 'public'
+      );
+
+      allow create: if isValidId(trackId) &&
+        isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().playCount == 0 &&
+        incoming().likesCount == 0 &&
+        incoming().keys().hasAll(['userId', 'title', 'artist', 'releaseType', 'genre', 'language', 'visibility', 'status', 'explicit', 'durationMs', 'playCount', 'likesCount', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'artist', 'featuredArtists', 'releaseType', 'genre', 'language', 'visibility', 'status', 'explicit', 'durationMs', 'bpm', 'lufsTarget', 'coverKey', 'localAudioPath', 'sha256Hash', 'lyricsGeez', 'lyricsRomanized', 'lyricsEnglish', 'lyricsLrc', 'lyricsOffsetMs', 'playCount', 'likesCount', 'createdAt', 'updatedAt']) &&
+        isValidTrack(incoming());
+
+      allow update: if isValidId(trackId) && isSignedIn() && isValidTrack(incoming()) && (
+        // Action 1: Owner updates track metadata, visibility, or lyrics offset
+        (existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'artist', 'featuredArtists', 'releaseType', 'genre', 'language',
+            'visibility', 'status', 'explicit', 'bpm', 'lufsTarget', 'coverKey',
+            'lyricsGeez', 'lyricsRomanized', 'lyricsEnglish', 'lyricsLrc', 'lyricsOffsetMs',
+            'playCount', 'likesCount', 'updatedAt'
+          ])) ||
+        // Action 2: Any signed-in listener increments playCount by 1 on a public track
+        (existing().visibility == 'public' &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['playCount', 'updatedAt']) &&
+          incoming().playCount == existing().playCount + 1)
+      );
+
+      allow delete: if isValidId(trackId) && isSignedIn() &&
+        existing().userId == request.auth.uid &&
+        request.time < existing().createdAt + duration.value(24, 'h');
+
+      match /comments/{commentId} {
+        allow get: if isValidId(trackId) && isValidId(commentId) && isSignedIn() && (
+          existing().userId == request.auth.uid || existing().trackVisibility == 'public'
+        );
+        allow list: if isSignedIn() && (
+          resource.data.userId == request.auth.uid || resource.data.trackVisibility == 'public'
+        );
+
+        allow create: if isValidId(trackId) && isValidId(commentId) &&
+          isSignedIn() &&
+          incoming().userId == request.auth.uid &&
+          incoming().trackId == trackId &&
+          incoming().keys().hasAll(['userId', 'authorName', 'trackId', 'trackVisibility', 'body', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'authorName', 'trackId', 'trackVisibility', 'body', 'timestampMs', 'createdAt']) &&
+          isValidComment(incoming()) &&
+          exists(/databases/$(database)/documents/tracks/$(trackId)) &&
+          get(/databases/$(database)/documents/tracks/$(trackId)).data.visibility == incoming().trackVisibility &&
+          (incoming().trackVisibility == 'public' || get(/databases/$(database)/documents/tracks/$(trackId)).data.userId == request.auth.uid);
+
+        allow update: if false;
+        allow delete: if isValidId(trackId) && isValidId(commentId) && isSignedIn() && existing().userId == request.auth.uid;
+      }
+    }
+
+    // --- /appReleases/{releaseId} (read-only verified CI/CD manifests) ---
+    match /appReleases/{releaseId} {
+      allow get: if isValidId(releaseId) && isSignedIn() && existing().buildStatus == 'success';
+      allow list: if isSignedIn() && resource.data.buildStatus == 'success';
+      allow create, update, delete: if false;
+    }
+  }
+}

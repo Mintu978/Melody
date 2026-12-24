@@ -1,0 +1,6 @@
+{
+  "name": "Melody",
+  "description": "Music streaming, creator uploads, AI Amharic and English lyrics generator, audio transcription, synced lyrics, and non-destructive audio enhancement.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
