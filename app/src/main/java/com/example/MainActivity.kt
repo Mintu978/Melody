@@ -168,8 +168,8 @@ private fun MelodyAuthenticatedShell(
     val followedArtists by viewModel.followedArtists.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
-    val networkStatus by viewModel.networkStatus.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val isLoadingCatalog by viewModel.isLoadingCatalog.collectAsStateWithLifecycle()
     val publicTracksState by viewModel.publicTracksState.collectAsStateWithLifecycle()
     val myUploadsState by viewModel.myUploadsState.collectAsStateWithLifecycle()
     val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
@@ -252,7 +252,9 @@ private fun MelodyAuthenticatedShell(
                         selectedGenre = selectedGenre,
                         results = searchResults,
                         currentTrackId = playback.currentTrack?.id,
+                        isLoadingCatalog = isLoadingCatalog,
                         onQueryChange = viewModel::updateSearchQuery,
+                        onSearchOnline = viewModel::searchOpenCatalog,
                         onSelectGenre = viewModel::toggleGenreFilter,
                         onPlayTrack = { viewModel.playTrack(it, openSheet = true) },
                         bottomPadding = contentPadding,
@@ -305,11 +307,14 @@ private fun MelodyAuthenticatedShell(
                         fallbackEmail = fallbackEmail,
                         fallbackPhotoUrl = fallbackPhotoUrl,
                         myUploadsState = myUploadsState,
-                        likesCount = likedTracks.size,
-                        playlistsCount = playlists.size,
+                        allTracks = allPublicTracks,
+                        playlists = playlists,
+                        followedArtistsCount = followedArtists.size,
                         syncedCommitSha = syncedCommitSha,
                         hasPendingUpdate = hasPendingUpdate,
-                        networkStatus = networkStatus,
+                        onBack = { viewModel.selectTab(MelodyTab.HOME) },
+                        onOpenArtist = viewModel::openArtist,
+                        onOpenLibrary = { viewModel.selectTab(MelodyTab.LIBRARY) },
                         onUpdateProfile = viewModel::updateProfile,
                         onOpenUpdates = { viewModel.setShowUpdateDialog(true) },
                         onPlayTrack = { viewModel.playTrack(it, openSheet = true) },

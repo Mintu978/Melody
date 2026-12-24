@@ -22,6 +22,7 @@ import com.example.data.MelodyCatalog
 import com.example.data.MelodyRepository
 import com.example.data.NetworkMonitor
 import com.example.data.NetworkStatus
+import com.example.data.OpenMusicCatalogService
 import com.example.data.PendingUploadPrefill
 import com.example.data.Playlist
 import com.example.data.SpotifyImportProgress
@@ -75,6 +76,7 @@ class MelodyViewModel(
     private val audioEngine: MelodyAudioEngine,
     private val recorderHelper: AudioRecorderHelper,
     networkMonitor: NetworkMonitor,
+    private val openCatalogService: OpenMusicCatalogService = OpenMusicCatalogService(),
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(MelodyTab.HOME)
@@ -113,12 +115,22 @@ class MelodyViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
-    val publicTracksState: StateFlow<DataUiState<List<Track>>> = repository.observePublicTracks()
-        .map<List<Track>, DataUiState<List<Track>>> { remote ->
-            DataUiState.Success(MelodyCatalog.sampleTracks + remote)
-        }
+    private val _openCatalogTracks = MutableStateFlow<List<Track>>(emptyList())
+    private val _remoteSearchTracks = MutableStateFlow<List<Track>>(emptyList())
+    private val _isLoadingCatalog = MutableStateFlow(false)
+    val isLoadingCatalog: StateFlow<Boolean> = _isLoadingCatalog.asStateFlow()
+
+    val publicTracksState: StateFlow<DataUiState<List<Track>>> = combine(
+        repository.observePublicTracks(),
+        _openCatalogTracks,
+    ) { remote, openTracks ->
+        val merged = (remote + openTracks + MelodyCatalog.sampleTracks).distinctBy { it.id }
+        DataUiState.Success(merged) as DataUiState<List<Track>>
+    }
         .catch { error ->
-            emit(DataUiState.Error(unwrapFirestoreError(error, "Failed to load catalog")))
+            Log.e(TAG, unwrapFirestoreError(error, "Failed to load catalog"), error)
+            val fallback = (_openCatalogTracks.value + MelodyCatalog.sampleTracks).distinctBy { it.id }
+            emit(DataUiState.Success(fallback))
         }
         .stateIn(
             viewModelScope,
@@ -182,21 +194,35 @@ class MelodyViewModel(
     val searchResults: StateFlow<List<Track>> = combine(
         publicTracksState,
         myUploadsState,
+        _remoteSearchTracks,
         _searchQuery,
         _selectedGenre,
-    ) { pubState, myState, query, genre ->
+    ) { pubState, myState, remoteHits, query, genre ->
+        val remoteIds = remoteHits.mapTo(HashSet()) { it.id }
         val all = buildList {
+            addAll(remoteHits)
             if (pubState is DataUiState.Success) addAll(pubState.data)
             if (myState is DataUiState.Success) addAll(myState.data)
         }.distinctBy { it.id }
 
         val q = query.trim().lowercase()
         all.filter { track ->
-            val genreOk = genre == null || track.genre.equals(genre, ignoreCase = true)
+            val genreOk = when {
+                genre == null -> true
+                genre.equals("Amharic", ignoreCase = true) ->
+                    track.language.equals("Amharic", ignoreCase = true) ||
+                        track.genre.equals("Amharic", ignoreCase = true) ||
+                        track.sourceName.orEmpty().contains("Amharic", ignoreCase = true) ||
+                        track.sourceName.orEmpty().contains("Ethiop", ignoreCase = true)
+                else -> track.genre.equals(genre, ignoreCase = true)
+            }
             val queryOk = q.isEmpty() ||
+                track.id in remoteIds ||
                 track.title.lowercase().contains(q) ||
                 track.artist.lowercase().contains(q) ||
                 track.genre.lowercase().contains(q) ||
+                track.language.lowercase().contains(q) ||
+                track.sourceName.orEmpty().lowercase().contains(q) ||
                 track.lyricsGeez.orEmpty().lowercase().contains(q) ||
                 track.lyricsRomanized.orEmpty().lowercase().contains(q) ||
                 track.lyricsEnglish.orEmpty().lowercase().contains(q)
@@ -257,6 +283,7 @@ class MelodyViewModel(
 
     private var timerJob: Job? = null
     private var sleepJob: Job? = null
+    private var searchJob: Job? = null
 
     init {
         val user = Firebase.auth.currentUser
@@ -270,11 +297,56 @@ class MelodyViewModel(
             }
         }
         audioEngine.onTrackCompleted = { skipNext() }
+        refreshOpenCatalog()
         // Poll playback position frequently for tight lyric synchronization
         viewModelScope.launch {
             while (isActive) {
                 audioEngine.pollPosition()
                 delay(120L)
+            }
+        }
+    }
+
+    /** Fetches live keyless playable music streams (Audius full-length MP3s + iTunes previews). */
+    fun refreshOpenCatalog() {
+        if (_isLoadingCatalog.value) return
+        viewModelScope.launch {
+            _isLoadingCatalog.value = true
+            try {
+                val tracks = openCatalogService.fetchDiscoverTracks(limit = 36)
+                if (tracks.isNotEmpty()) {
+                    _openCatalogTracks.value = tracks
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Open catalog refresh failed: ${e.message}")
+            } finally {
+                _isLoadingCatalog.value = false
+            }
+        }
+    }
+
+    /** Searches live keyless streaming catalogs (Audius + iTunes previews) for the query. */
+    fun searchOpenCatalog(query: String) {
+        val trimmed = query.trim()
+        searchJob?.cancel()
+        if (trimmed.length < 2) {
+            _remoteSearchTracks.value = emptyList()
+            _isLoadingCatalog.value = false
+            return
+        }
+        searchJob = viewModelScope.launch {
+            _isLoadingCatalog.value = true
+            try {
+                val hits = openCatalogService.fetchDiscoverTracks(query = trimmed, limit = 20)
+                _remoteSearchTracks.value = hits
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Open catalog search failed: ${e.message}")
+            } finally {
+                _isLoadingCatalog.value = false
             }
         }
     }
@@ -301,10 +373,33 @@ class MelodyViewModel(
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            _remoteSearchTracks.value = emptyList()
+            _isLoadingCatalog.value = false
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(450L)
+            searchOpenCatalog(trimmed)
+        }
     }
 
     fun toggleGenreFilter(genre: String?) {
-        _selectedGenre.value = if (_selectedGenre.value == genre) null else genre
+        val next = if (_selectedGenre.value == genre) null else genre
+        _selectedGenre.value = next
+        if (next != null && _searchQuery.value.isBlank()) {
+            val onlineTerm = when (next) {
+                "Amharic" -> "Amharic Ethiopian music"
+                "Tizita" -> "Ethiopian Tizita"
+                "Eskista" -> "Ethiopian Eskista"
+                "Ethio-Jazz" -> "Mulatu Astatke Ethio Jazz"
+                "Mezmur" -> "Amharic Mezmur"
+                else -> next
+            }
+            searchOpenCatalog(onlineTerm)
+        }
     }
 
     fun playTrack(track: Track, openSheet: Boolean = false) {
@@ -335,7 +430,14 @@ class MelodyViewModel(
         }
     }
 
-    fun togglePlayPause() = audioEngine.togglePlayPause()
+    fun togglePlayPause() {
+        val current = playbackState.value.currentTrack
+        if (playbackState.value.error != null && current != null) {
+            playTrack(current)
+            return
+        }
+        audioEngine.togglePlayPause()
+    }
 
     fun seekTo(ms: Long) = audioEngine.seekTo(ms)
 

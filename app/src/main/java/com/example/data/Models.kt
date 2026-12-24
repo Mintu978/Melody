@@ -52,9 +52,12 @@ data class Track(
     val likesCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-    // Non-persisted helper metadata for curated built-in audio synth tracks
+    // Non-persisted helper metadata for curated built-in audio synth & open-catalog streaming tracks
     val synthSeed: String? = null,
     val bundled: Boolean = false,
+    val streamUrl: String? = null,
+    val albumName: String? = null,
+    val sourceName: String? = null,
 )
 
 @Keep
@@ -308,7 +311,7 @@ fun formatBytes(bytes: Long): String = when {
 
 /** Curated playable starter catalog with exact 1:1 synced Amharic, Romanized, English & LRC cues. */
 object MelodyCatalog {
-    val genres = listOf("Tizita", "Eskista", "Pop", "Hip-Hop", "Mezmur", "Reggae")
+    val genres = listOf("Amharic", "Tizita", "Eskista", "Ethio-Jazz", "Mezmur", "Pop", "Hip-Hop", "Reggae")
 
     val sampleTracks: List<Track> = listOf(
         Track(

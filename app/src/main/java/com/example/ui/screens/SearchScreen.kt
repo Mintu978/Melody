@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -34,9 +37,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.data.MelodyCatalog
 import com.example.data.Track
+import com.example.data.formatDuration
 import com.example.ui.theme.GenreEskistaEnd
 import com.example.ui.theme.GenreEskistaStart
 import com.example.ui.theme.GenreHipHopEnd
@@ -62,7 +67,9 @@ fun SearchScreen(
     selectedGenre: String?,
     results: List<Track>,
     currentTrackId: String?,
+    isLoadingCatalog: Boolean = false,
     onQueryChange: (String) -> Unit,
+    onSearchOnline: (String) -> Unit = {},
     onSelectGenre: (String?) -> Unit,
     onPlayTrack: (Track) -> Unit,
     bottomPadding: PaddingValues,
@@ -87,30 +94,41 @@ fun SearchScreen(
         }
 
         item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = { Text("Songs, artists, or lyrics...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MelodyTextSecondary) },
-                trailingIcon = {
-                    if (query.isNotEmpty() || selectedGenre != null) {
-                        IconButton(onClick = { onQueryChange(""); onSelectGenre(null) }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = MelodyTextSecondary)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = { Text("Search Amharic songs, artists, or lyrics...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MelodyTextSecondary) },
+                    trailingIcon = {
+                        if (query.isNotEmpty() || selectedGenre != null) {
+                            IconButton(onClick = { onQueryChange(""); onSelectGenre(null) }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = MelodyTextSecondary)
+                            }
                         }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MelodySurfaceElevated,
-                    unfocusedContainerColor = MelodySurfaceElevated,
-                    focusedBorderColor = MelodyGreen,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedTextColor = MelodyTextPrimary,
-                    unfocusedTextColor = MelodyTextPrimary,
-                ),
-                modifier = Modifier.fillMaxWidth().testTag("search_input"),
-            )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearchOnline(query) }),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MelodySurfaceElevated,
+                        unfocusedContainerColor = MelodySurfaceElevated,
+                        focusedBorderColor = MelodyGreen,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = MelodyTextPrimary,
+                        unfocusedTextColor = MelodyTextPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("search_input"),
+                )
+                if (isLoadingCatalog) {
+                    LinearProgressIndicator(
+                        color = MelodyGreen,
+                        trackColor = MelodySurfaceElevated,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                    )
+                }
+            }
         }
 
         item {
@@ -174,7 +192,7 @@ fun SearchScreen(
         if (results.isEmpty()) {
             item {
                 Text(
-                    text = "No songs matched \"$query\".",
+                    text = if (isLoadingCatalog) "Searching live catalogs..." else "No songs matched \"$query\".",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MelodyTextSecondary,
                     modifier = Modifier.padding(vertical = 20.dp),
@@ -182,10 +200,20 @@ fun SearchScreen(
             }
         } else {
             itemsIndexed(results, key = { _, t -> t.id }) { index, track ->
+                val subtitle = buildString {
+                    append(track.artist)
+                    append(" • ")
+                    append(formatDuration(track.durationMs))
+                    if (!track.sourceName.isNullOrBlank()) {
+                        append(" • ")
+                        append(track.sourceName)
+                    }
+                }
                 Column {
                     TrackListRow(
                         track = track,
                         isActive = track.id == currentTrackId,
+                        subtitleOverride = subtitle,
                         onClick = { onPlayTrack(track) },
                     )
                     if (index < results.lastIndex) {
@@ -202,8 +230,10 @@ fun SearchScreen(
 }
 
 private fun genreGradient(genre: String): Pair<Color, Color> = when (genre) {
+    "Amharic" -> Color(0xFF7B2FF7) to Color(0xFFD61F69)
     "Tizita" -> GenreTizitaStart to GenreTizitaEnd
     "Eskista" -> GenreEskistaStart to GenreEskistaEnd
+    "Ethio-Jazz" -> Color(0xFF3E1F92) to Color(0xFF00838F)
     "Pop" -> GenrePopStart to GenrePopEnd
     "Hip-Hop" -> GenreHipHopStart to GenreHipHopEnd
     "Mezmur" -> GenreMezmurStart to GenreMezmurEnd

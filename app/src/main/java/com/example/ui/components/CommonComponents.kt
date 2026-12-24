@@ -185,13 +185,22 @@ fun CoverArt(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
 ) {
-    val localFile = remember(coverKey) {
-        if (!coverKey.isNullOrBlank() && coverKey.startsWith("/")) File(coverKey) else null
+    val isRemoteUrl = remember(coverKey) {
+        !coverKey.isNullOrBlank() && (coverKey.startsWith("https://") || coverKey.startsWith("http://"))
     }
-    val model: Any = remember(coverKey, localFile) {
-        if (localFile != null && localFile.exists()) localFile else coverResForKey(coverKey)
+    val localFile = remember(coverKey, isRemoteUrl) {
+        if (!isRemoteUrl && !coverKey.isNullOrBlank() && coverKey.startsWith("/")) File(coverKey) else null
     }
-    val fallbackRes = remember(coverKey) { coverResForKey(coverKey) }
+    val fallbackRes = remember(coverKey, isRemoteUrl) {
+        if (isRemoteUrl) R.drawable.img_cover_tizita_1798112361102 else coverResForKey(coverKey)
+    }
+    val model: Any = remember(coverKey, isRemoteUrl, localFile, fallbackRes) {
+        when {
+            isRemoteUrl -> coverKey.orEmpty()
+            localFile != null && localFile.exists() -> localFile
+            else -> fallbackRes
+        }
+    }
     val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackRes) else null
 
     AsyncImage(

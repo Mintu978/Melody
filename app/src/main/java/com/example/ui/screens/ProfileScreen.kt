@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,16 +16,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,7 +43,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,27 +54,37 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.DataUiState
-import com.example.data.NetworkStatus
+import com.example.data.Playlist
 import com.example.data.Track
 import com.example.data.UserProfile
 import com.example.data.canOwnerDelete
 import com.example.data.deleteWindowLabel
 import com.example.ui.components.CoverArt
-import com.example.ui.theme.MelodyBlack
 import com.example.ui.theme.MelodyCanvas
 import com.example.ui.theme.MelodyDivider
-import com.example.ui.theme.MelodyGreen
+import com.example.ui.theme.MelodyMagenta
+import com.example.ui.theme.MelodyPurple
+import com.example.ui.theme.MelodyPurpleBright
 import com.example.ui.theme.MelodyRose
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
 import com.example.ui.theme.MelodyTextSecondary
+
+private data class RepeatArtistSummary(
+    val name: String,
+    val coverKey: String,
+    val subtitle: String,
+)
 
 @Composable
 fun ProfileScreen(
@@ -77,11 +94,14 @@ fun ProfileScreen(
     fallbackEmail: String?,
     fallbackPhotoUrl: String?,
     myUploadsState: DataUiState<List<Track>>,
-    likesCount: Int,
-    playlistsCount: Int,
+    allTracks: List<Track>,
+    playlists: List<Playlist>,
+    followedArtistsCount: Int,
     syncedCommitSha: String,
     hasPendingUpdate: Boolean,
-    networkStatus: NetworkStatus,
+    onBack: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenLibrary: () -> Unit,
     onUpdateProfile: (String, String) -> Unit,
     onOpenUpdates: () -> Unit,
     onPlayTrack: (Track) -> Unit,
@@ -89,19 +109,40 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
     bottomPadding: PaddingValues,
 ) {
+    val context = LocalContext.current
     val uploads = (myUploadsState as? DataUiState.Success)?.data.orEmpty()
-    val totalPlays = remember(uploads) { uploads.sumOf { it.playCount } }
 
-    val displayName = profile?.displayName?.takeIf { it.isNotBlank() } ?: fallbackName.ifBlank { "Melody Listener" }
-    val email = profile?.email?.takeIf { it.isNotBlank() } ?: fallbackEmail.orEmpty()
+    val displayName = profile?.displayName?.takeIf { it.isNotBlank() }
+        ?: fallbackName.ifBlank { "Melody Listener" }
+    val handleText = profile?.email?.takeIf { it.isNotBlank() }
+        ?: fallbackEmail?.takeIf { it.isNotBlank() }
+        ?: currentUserId.take(18)
     val bio = profile?.bio?.takeIf { it.isNotBlank() }.orEmpty()
     val photoUrl = profile?.photoUrl?.takeIf { it.isNotBlank() } ?: fallbackPhotoUrl
-    val initials = remember(displayName) {
-        displayName.split(" ")
-            .filter { it.isNotBlank() }
-            .take(2)
-            .joinToString("") { it.first().uppercaseChar().toString() }
-            .ifBlank { "M" }
+    val initialChar = remember(displayName) {
+        displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+    }
+
+    val repeatArtists = remember(allTracks, uploads) {
+        (uploads + allTracks)
+            .distinctBy { it.id }
+            .groupBy { it.artist }
+            .entries
+            .sortedByDescending { (_, list) -> list.sumOf { it.playCount } }
+            .take(10)
+            .map { (artistName, list) ->
+                val plays = list.sumOf { it.playCount }
+                val subtitle = if (plays > 0L) {
+                    "${formatCompactCount(plays)} plays"
+                } else {
+                    "${list.size} ${if (list.size == 1) "track" else "tracks"}"
+                }
+                RepeatArtistSummary(
+                    name = artistName,
+                    coverKey = list.first().coverKey ?: "tizita",
+                    subtitle = subtitle,
+                )
+            }
     }
 
     var showEditDialog by remember { mutableStateOf(false) }
@@ -112,118 +153,334 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF281647), MelodyCanvas, MelodyCanvas)
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF343666),
+                        0.28f to Color(0xFF171226),
+                        0.55f to MelodyCanvas,
+                        1.0f to MelodyCanvas,
+                    )
                 )
-            )
-            .padding(horizontal = 16.dp),
+            ),
         contentPadding = PaddingValues(
-            top = 20.dp,
+            top = 12.dp,
             bottom = bottomPadding.calculateBottomPadding() + 28.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        // Minimal Profile Header
+        // Spotify-inspired Profile Header with Indigo-Violet Backdrop
         item {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .testTag("profile_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to Home",
+                            tint = Color.White,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+
                 if (!photoUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = photoUrl,
                         contentDescription = "$displayName profile photo",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(88.dp).clip(CircleShape),
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(CircleShape),
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(88.dp)
+                            .size(96.dp)
                             .clip(CircleShape)
-                            .background(MelodyGreen),
+                            .background(
+                                Brush.linearGradient(listOf(MelodyPurpleBright, MelodyMagenta))
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = initials,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MelodyBlack,
+                            text = initialChar,
+                            fontSize = 44.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White,
                         )
                     }
                 }
+
                 Spacer(Modifier.height(14.dp))
+
                 Text(
                     text = displayName,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = MelodyTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (email.isNotBlank()) {
-                    Text(
-                        text = email,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MelodyTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+
+                Spacer(Modifier.height(4.dp))
+
+                Text(
+                    text = handleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MelodyTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
                 if (bio.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = bio,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MelodyTextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(14.dp))
-                OutlinedButton(
-                    onClick = { showEditDialog = true },
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.height(48.dp).testTag("edit_profile_button"),
-                ) {
-                    Icon(Icons.Rounded.Edit, null, tint = MelodyTextPrimary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Edit Profile", color = MelodyTextPrimary, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
 
-        // Clean Stats Bar separated by vertical hairlines
-        item {
-            Surface(
-                color = MelodySurface,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+                Spacer(Modifier.height(10.dp))
+
+                Text(
+                    text = "0 followers  ·  $followedArtistsCount following",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+
+                Spacer(Modifier.height(18.dp))
+
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatColumn(uploads.size.toString(), "Uploads", Modifier.weight(1f))
-                    VerticalDivider(color = MelodyDivider, modifier = Modifier.height(28.dp))
-                    StatColumn(totalPlays.toString(), "Plays", Modifier.weight(1f))
-                    VerticalDivider(color = MelodyDivider, modifier = Modifier.height(28.dp))
-                    StatColumn(likesCount.toString(), "Likes", Modifier.weight(1f))
-                    VerticalDivider(color = MelodyDivider, modifier = Modifier.height(28.dp))
-                    StatColumn(playlistsCount.toString(), "Playlists", Modifier.weight(1f))
+                    Surface(
+                        onClick = { showEditDialog = true },
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("edit_profile_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Edit",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "Listen with $displayName on Melody ($handleText)",
+                                )
+                            }
+                            context.startActivity(
+                                Intent.createChooser(shareIntent, "Share profile")
+                            )
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("share_profile_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Share",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Updates & Data Row
+        // My playlists horizontal card row
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenLibrary)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("profile_playlists_header"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "My playlists",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "View all playlists",
+                        tint = MelodyTextSecondary,
+                    )
+                }
+
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (playlists.isEmpty()) {
+                        item {
+                            ProfilePlaylistCard(
+                                title = "Create Playlist",
+                                subtitle = "Tap to open Library",
+                                isCreateCard = true,
+                                onClick = onOpenLibrary,
+                            )
+                        }
+                    } else {
+                        items(playlists, key = { "pl_${it.id}" }) { playlist ->
+                            ProfilePlaylistCard(
+                                title = playlist.name,
+                                subtitle = "${playlist.trackIds.size} ${if (playlist.trackIds.size == 1) "track" else "tracks"} · Melody",
+                                isCreateCard = false,
+                                onClick = onOpenLibrary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Artists on repeat horizontal circular portraits
+        if (repeatArtists.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Artists on repeat",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "View artists",
+                            tint = MelodyTextSecondary,
+                        )
+                    }
+
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        items(repeatArtists, key = { "repeat_${it.name}" }) { artist ->
+                            Column(
+                                modifier = Modifier
+                                    .width(106.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onOpenArtist(artist.name) }
+                                    .padding(vertical = 4.dp)
+                                    .testTag("profile_artist_${artist.name.lowercase().replace(" ", "_")}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                CoverArt(
+                                    coverKey = artist.coverKey,
+                                    contentDescription = artist.name,
+                                    modifier = Modifier
+                                        .size(96.dp)
+                                        .clip(CircleShape),
+                                    cornerRadius = 48.dp,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    text = artist.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MelodyTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Updates Row (minimal copy, download on any connection)
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MelodySurface)
                     .clickable(onClick = onOpenUpdates)
                     .padding(16.dp)
                     .testTag("profile_updates_card"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Settings, null, tint = if (hasPendingUpdate) MelodyGreen else MelodyTextSecondary)
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = null,
+                    tint = if (hasPendingUpdate) MelodyPurpleBright else MelodyTextSecondary,
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -237,7 +494,11 @@ fun ProfileScreen(
                         color = MelodyTextSecondary,
                     )
                 }
-                Text("Open", style = MaterialTheme.typography.labelLarge, color = MelodyGreen)
+                Text(
+                    text = "Open",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MelodyPurpleBright,
+                )
             }
         }
 
@@ -246,7 +507,9 @@ fun ProfileScreen(
             Text(
                 text = "My Uploads",
                 style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 color = MelodyTextPrimary,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
 
@@ -256,13 +519,14 @@ fun ProfileScreen(
                     text = "Tracks you publish in Studio appear here. You can delete them within 24 hours.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MelodyTextSecondary,
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         } else {
             itemsIndexed(uploads, key = { _, t -> t.id }) { index, track ->
                 val canDelete = track.canOwnerDelete(currentUserId)
                 val windowLabel = track.deleteWindowLabel()
-                Column {
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -292,7 +556,7 @@ fun ProfileScreen(
                             )
                         }
                         IconButton(onClick = { onPlayTrack(track) }) {
-                            Icon(Icons.Rounded.PlayArrow, "Play ${track.title}", tint = MelodyGreen)
+                            Icon(Icons.Rounded.PlayArrow, "Play ${track.title}", tint = MelodyPurpleBright)
                         }
                         if (canDelete) {
                             IconButton(
@@ -334,6 +598,7 @@ fun ProfileScreen(
                 shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .height(50.dp)
                     .testTag("profile_sign_out_button"),
             ) {
@@ -380,7 +645,7 @@ fun ProfileScreen(
                     },
                     modifier = Modifier.testTag("confirm_edit_profile"),
                 ) {
-                    Text("Save", color = MelodyGreen)
+                    Text("Save", color = MelodyPurpleBright)
                 }
             },
             dismissButton = {
@@ -424,13 +689,71 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun StatColumn(
-    value: String,
-    label: String,
-    modifier: Modifier = Modifier,
+private fun ProfilePlaylistCard(
+    title: String,
+    subtitle: String,
+    isCreateCard: Boolean,
+    onClick: () -> Unit,
 ) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge, color = MelodyTextPrimary)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MelodyTextSecondary)
+    Column(
+        modifier = Modifier
+            .width(152.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MelodySurface)
+            .clickable(onClick = onClick)
+            .padding(bottom = 12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(142.dp)
+                .background(
+                    if (isCreateCard) {
+                        Brush.linearGradient(listOf(Color(0xFF282046), Color(0xFF151226)))
+                    } else {
+                        Brush.linearGradient(listOf(Color(0xFF1A4F8B), MelodyPurple, MelodyMagenta))
+                    }
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isCreateCard) Icons.Rounded.Add else Icons.Rounded.GraphicEq,
+                    contentDescription = title,
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = MelodyTextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+        )
     }
+}
+
+private fun formatCompactCount(count: Long): String = when {
+    count >= 1_000_000L -> String.format(java.util.Locale.US, "%.1fM", count / 1_000_000.0)
+    count >= 1_000L -> String.format(java.util.Locale.US, "%.1fK", count / 1_000.0)
+    else -> count.toString()
 }
