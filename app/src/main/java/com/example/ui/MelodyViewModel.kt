@@ -12,6 +12,7 @@ import com.example.audio.PlaybackState
 import com.example.data.AiLyricsService
 import com.example.data.AppRelease
 import com.example.data.AudioQualityMode
+import com.example.data.AutoLyricsResolver
 import com.example.data.CURRENT_COMMIT_SHA
 import com.example.data.DataUiState
 import com.example.data.GeneratedLyricsResult
@@ -25,8 +26,6 @@ import com.example.data.NetworkStatus
 import com.example.data.OpenMusicCatalogService
 import com.example.data.PendingUploadPrefill
 import com.example.data.Playlist
-import com.example.data.SpotifyImportProgress
-import com.example.data.SpotifyImportReport
 import com.example.data.Track
 import com.example.data.TrackComment
 import com.example.data.UserProfile
@@ -270,20 +269,21 @@ class MelodyViewModel(
     private val _followedArtists = MutableStateFlow<Set<String>>(emptySet())
     val followedArtists: StateFlow<Set<String>> = _followedArtists.asStateFlow()
 
-    private val _isImportingCsv = MutableStateFlow(false)
-    val isImportingCsv: StateFlow<Boolean> = _isImportingCsv.asStateFlow()
+    private val autoLyricsResolver by lazy { AutoLyricsResolver(aiService) }
 
-    private val _importProgress = MutableStateFlow(SpotifyImportProgress())
-    val importProgress: StateFlow<SpotifyImportProgress> = _importProgress.asStateFlow()
+    private val _enrichedTracks = MutableStateFlow<Map<String, Track>>(emptyMap())
+    val enrichedTracks: StateFlow<Map<String, Track>> = _enrichedTracks.asStateFlow()
 
-    private val _importReport = MutableStateFlow<SpotifyImportReport?>(null)
-    val importReport: StateFlow<SpotifyImportReport?> = _importReport.asStateFlow()
+    private val _isAnalyzingLyrics = MutableStateFlow(false)
+    val isAnalyzingLyrics: StateFlow<Boolean> = _isAnalyzingLyrics.asStateFlow()
 
-    private val spotifyImporter by lazy { repository.createSpotifyImporter() }
+    private val _lyricsError = MutableStateFlow<String?>(null)
+    val lyricsError: StateFlow<String?> = _lyricsError.asStateFlow()
 
     private var timerJob: Job? = null
     private var sleepJob: Job? = null
     private var searchJob: Job? = null
+    private var lyricsJob: Job? = null
 
     init {
         val user = Firebase.auth.currentUser
@@ -307,13 +307,13 @@ class MelodyViewModel(
         }
     }
 
-    /** Fetches live keyless playable music streams (Audius full-length MP3s + iTunes previews). */
+    /** Automatically fetches the multi-source Ethiopian & Amharic music catalog on startup without prompting. */
     fun refreshOpenCatalog() {
         if (_isLoadingCatalog.value) return
         viewModelScope.launch {
             _isLoadingCatalog.value = true
             try {
-                val tracks = openCatalogService.fetchDiscoverTracks(limit = 36)
+                val tracks = openCatalogService.fetchDiscoverTracks(limit = 120)
                 if (tracks.isNotEmpty()) {
                     _openCatalogTracks.value = tracks
                 }
@@ -403,13 +403,94 @@ class MelodyViewModel(
     }
 
     fun playTrack(track: Track, openSheet: Boolean = false) {
+        var effectiveTrack = _enrichedTracks.value[track.id] ?: track
         if (openSheet) _showNowPlaying.value = true
         viewModelScope.launch {
-            audioEngine.playTrack(track)
-            repository.recordListeningHistory(track)
-            repository.incrementPlayCount(track)
-            observeCommentsFor(track)
+            val hasPlayableHttp = !effectiveTrack.streamUrl.isNullOrBlank() &&
+                (effectiveTrack.streamUrl?.startsWith("http") == true)
+            val hasLocalFile = !effectiveTrack.localAudioPath.isNullOrBlank() &&
+                !effectiveTrack.localAudioPath.orEmpty().startsWith("http") &&
+                File(effectiveTrack.localAudioPath.orEmpty()).exists()
+            if (!hasPlayableHttp && !hasLocalFile && effectiveTrack.userId == "open_catalog_ethio_feed") {
+                val resolvedUrl = runCatching {
+                    openCatalogService.findPlayableStreamFor(effectiveTrack.title, effectiveTrack.artist)
+                }.getOrNull()
+                if (!resolvedUrl.isNullOrBlank()) {
+                    effectiveTrack = effectiveTrack.copy(
+                        streamUrl = resolvedUrl,
+                        localAudioPath = resolvedUrl.take(500),
+                    )
+                    _enrichedTracks.value = _enrichedTracks.value + (effectiveTrack.id to effectiveTrack)
+                }
+            }
+            audioEngine.playTrack(effectiveTrack)
+            ensureSyncedLyricsFor(effectiveTrack)
+            repository.recordListeningHistory(effectiveTrack)
+            repository.incrementPlayCount(effectiveTrack)
+            observeCommentsFor(effectiveTrack)
         }
+    }
+
+    /**
+     * Automatically fetches synced lyrics (LRCLIB first, then Firebase AI Logic) for any track
+     * that lacks embedded LRC lyrics, updating the player seamlessly without interrupting audio.
+     */
+    fun ensureSyncedLyricsFor(track: Track, forceRetry: Boolean = false) {
+        lyricsJob?.cancel()
+        if (!forceRetry && !track.lyricsLrc.isNullOrBlank()) {
+            _isAnalyzingLyrics.value = false
+            _lyricsError.value = null
+            return
+        }
+        if (!forceRetry) {
+            val cached = _enrichedTracks.value[track.id]
+            if (cached != null && !cached.lyricsLrc.isNullOrBlank()) {
+                _isAnalyzingLyrics.value = false
+                _lyricsError.value = null
+                return
+            }
+        }
+        lyricsJob = viewModelScope.launch {
+            _isAnalyzingLyrics.value = true
+            _lyricsError.value = null
+            try {
+                val resolved = autoLyricsResolver.resolveForTrack(
+                    track = track,
+                    durationMs = playbackState.value.durationMs.takeIf { it > 0L } ?: track.durationMs,
+                )
+                val updated = track.copy(
+                    language = resolved.language,
+                    lyricsLrc = resolved.lyricsLrc,
+                    lyricsGeez = resolved.lyricsGeez ?: track.lyricsGeez,
+                    lyricsRomanized = resolved.lyricsRomanized ?: track.lyricsRomanized,
+                    lyricsEnglish = resolved.lyricsEnglish ?: track.lyricsEnglish,
+                )
+                _enrichedTracks.value = _enrichedTracks.value + (track.id to updated)
+                if (playbackState.value.currentTrack?.id == track.id) {
+                    _statusBanner.value = "${resolved.source} (${resolved.language}) ready"
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Auto-lyrics timed out for ${track.title}", e)
+                if (playbackState.value.currentTrack?.id == track.id) {
+                    _lyricsError.value = "Lyrics analysis timed out. Tap Retry to try again."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Auto-lyrics failed for ${track.title}", e)
+                if (playbackState.value.currentTrack?.id == track.id) {
+                    _lyricsError.value = e.localizedMessage ?: "Could not analyze lyrics right now."
+                }
+            } finally {
+                if (playbackState.value.currentTrack?.id == track.id) {
+                    _isAnalyzingLyrics.value = false
+                }
+            }
+        }
+    }
+
+    fun retryAnalyzeLyrics(track: Track) {
+        ensureSyncedLyricsFor(track, forceRetry = true)
     }
 
     private fun observeCommentsFor(track: Track) {
@@ -807,89 +888,12 @@ class MelodyViewModel(
         _followedArtists.value = if (artistName in current) current - artistName else current + artistName
     }
 
-    fun clearImportReport() {
-        _importReport.value = null
-    }
-
-    fun importSpotifyCsvFromUrl(
-        sourceUrl: String,
-        maxRows: Int = 250,
-        updateExisting: Boolean = false,
-        kaggleUsername: String? = null,
-        kaggleKey: String? = null,
-    ) {
-        if (_isImportingCsv.value) return
-        val existingIds = currentKnownTrackIds()
-        viewModelScope.launch {
-            _isImportingCsv.value = true
-            _importReport.value = null
-            _importProgress.value = SpotifyImportProgress(statusText = "Starting CSV import over current connection...")
-            try {
-                spotifyImporter.importFromUrl(
-                    sourceUrl = sourceUrl,
-                    ownerUserId = currentUserId,
-                    existingTrackIds = existingIds,
-                    maxRows = maxRows.coerceIn(1, 5000),
-                    batchSize = 250,
-                    updateExisting = updateExisting,
-                    kaggleUsername = kaggleUsername,
-                    kaggleKey = kaggleKey,
-                    onProgress = { _importProgress.value = it },
-                ).onSuccess { report ->
-                    _importReport.value = report
-                    _statusBanner.value = "Imported ${report.addedCount} Spotify tracks (${report.skippedDuplicates} duplicates skipped)"
-                }.onFailure { err ->
-                    _statusBanner.value = err.localizedMessage ?: "Spotify CSV import failed."
-                }
-            } finally {
-                _isImportingCsv.value = false
-            }
-        }
-    }
-
-    fun importSpotifyCsvFromUri(
-        context: Context,
-        uri: Uri,
-        maxRows: Int = 500,
-        updateExisting: Boolean = false,
-    ) {
-        if (_isImportingCsv.value) return
-        val existingIds = currentKnownTrackIds()
-        viewModelScope.launch {
-            _isImportingCsv.value = true
-            _importReport.value = null
-            _importProgress.value = SpotifyImportProgress(statusText = "Streaming selected CSV/ZIP...")
-            try {
-                spotifyImporter.importFromUri(
-                    context = context,
-                    uri = uri,
-                    ownerUserId = currentUserId,
-                    existingTrackIds = existingIds,
-                    maxRows = maxRows.coerceIn(1, 5000),
-                    batchSize = 250,
-                    updateExisting = updateExisting,
-                    onProgress = { _importProgress.value = it },
-                ).onSuccess { report ->
-                    _importReport.value = report
-                    _statusBanner.value = "Imported ${report.addedCount} tracks (${report.skippedDuplicates} skipped)"
-                }.onFailure { err ->
-                    _statusBanner.value = err.localizedMessage ?: "CSV file import failed."
-                }
-            } finally {
-                _isImportingCsv.value = false
-            }
-        }
-    }
-
-    private fun currentKnownTrackIds(): Set<String> = buildSet {
-        (publicTracksState.value as? DataUiState.Success)?.data?.forEach { add(it.id) }
-        (myUploadsState.value as? DataUiState.Success)?.data?.forEach { add(it.id) }
-    }
-
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
         sleepJob?.cancel()
+        searchJob?.cancel()
+        lyricsJob?.cancel()
         recorderHelper.stopRecording()
         audioEngine.release()
     }

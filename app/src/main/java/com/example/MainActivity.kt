@@ -2,6 +2,7 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -77,7 +78,16 @@ class MainActivity : ComponentActivity() {
         // Initialize Firebase App Check with launch intent BEFORE setContent or ViewModels.
         configureAppCheck(this, intent)
 
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+        )
         setContent {
             MelodyTheme {
                 MelodyAppRoot()
@@ -170,6 +180,9 @@ private fun MelodyAuthenticatedShell(
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     val isLoadingCatalog by viewModel.isLoadingCatalog.collectAsStateWithLifecycle()
+    val enrichedTracks by viewModel.enrichedTracks.collectAsStateWithLifecycle()
+    val isAnalyzingLyrics by viewModel.isAnalyzingLyrics.collectAsStateWithLifecycle()
+    val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     val publicTracksState by viewModel.publicTracksState.collectAsStateWithLifecycle()
     val myUploadsState by viewModel.myUploadsState.collectAsStateWithLifecycle()
     val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
@@ -191,9 +204,6 @@ private fun MelodyAuthenticatedShell(
     val comments by viewModel.comments.collectAsStateWithLifecycle()
     val syncedCommitSha by viewModel.syncedCommitSha.collectAsStateWithLifecycle()
     val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
-    val isImportingCsv by viewModel.isImportingCsv.collectAsStateWithLifecycle()
-    val importProgress by viewModel.importProgress.collectAsStateWithLifecycle()
-    val importReport by viewModel.importReport.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(statusBanner) {
@@ -236,17 +246,26 @@ private fun MelodyAuthenticatedShell(
                     .padding(top = innerPadding.calculateTopPadding())
             ) {
                 when (selectedTab) {
-                    MelodyTab.HOME -> HomeScreen(
-                        publicTracksState = publicTracksState,
-                        hasPendingUpdate = hasPendingUpdate,
-                        currentTrackId = playback.currentTrack?.id,
-                        onPlayTrack = { viewModel.playTrack(it, openSheet = true) },
-                        onOpenArtist = viewModel::openArtist,
-                        onOpenSearch = { viewModel.selectTab(MelodyTab.SEARCH) },
-                        onOpenStudio = { viewModel.selectTab(MelodyTab.STUDIO) },
-                        onOpenUpdates = { viewModel.setShowUpdateDialog(true) },
-                        bottomPadding = contentPadding,
-                    )
+                    MelodyTab.HOME -> {
+                        val resolvedName = userProfile?.displayName?.takeIf { it.isNotBlank() }
+                            ?: fallbackName.ifBlank { "Melody Listener" }
+                        val resolvedPhoto = userProfile?.photoUrl?.takeIf { it.isNotBlank() }
+                            ?: fallbackPhotoUrl
+                        HomeScreen(
+                            publicTracksState = publicTracksState,
+                            userDisplayName = resolvedName,
+                            userPhotoUrl = resolvedPhoto,
+                            hasPendingUpdate = hasPendingUpdate,
+                            currentTrackId = playback.currentTrack?.id,
+                            onPlayTrack = { viewModel.playTrack(it, openSheet = true) },
+                            onOpenArtist = viewModel::openArtist,
+                            onOpenSearch = { viewModel.selectTab(MelodyTab.SEARCH) },
+                            onOpenStudio = { viewModel.selectTab(MelodyTab.STUDIO) },
+                            onOpenUpdates = { viewModel.setShowUpdateDialog(true) },
+                            onOpenProfile = { viewModel.selectTab(MelodyTab.PROFILE) },
+                            bottomPadding = contentPadding,
+                        )
+                    }
                     MelodyTab.SEARCH -> SearchScreen(
                         query = searchQuery,
                         selectedGenre = selectedGenre,
@@ -291,13 +310,6 @@ private fun MelodyAuthenticatedShell(
                         onPublish = viewModel::publishUpload,
                         onPlayTrack = { viewModel.playTrack(it, openSheet = true) },
                         onDeleteTrack = viewModel::deleteTrack,
-                        isImportingCsv = isImportingCsv,
-                        importProgress = importProgress,
-                        importReport = importReport,
-                        onImportCsvUrl = viewModel::importSpotifyCsvFromUrl,
-                        onImportCsvUri = { uri, maxRows, updateExisting ->
-                            viewModel.importSpotifyCsvFromUri(context, uri, maxRows, updateExisting)
-                        },
                         bottomPadding = contentPadding,
                     )
                     MelodyTab.PROFILE -> ProfileScreen(
@@ -381,10 +393,11 @@ private fun MelodyAuthenticatedShell(
         ) {
             val current = playback.currentTrack
             if (current != null) {
-                val isLiked = likedTracks.any { it.trackId == current.id }
-                val offset = localOffsets[current.id] ?: current.lyricsOffsetMs ?: 0L
+                val effectiveTrack = enrichedTracks[current.id] ?: current
+                val isLiked = likedTracks.any { it.trackId == effectiveTrack.id }
+                val offset = localOffsets[effectiveTrack.id] ?: effectiveTrack.lyricsOffsetMs ?: 0L
                 NowPlayingSheet(
-                    playback = playback,
+                    playback = playback.copy(currentTrack = effectiveTrack),
                     currentUserId = viewModel.currentUserId,
                     isLiked = isLiked,
                     offsetMs = offset,
@@ -408,8 +421,11 @@ private fun MelodyAuthenticatedShell(
                         }
                         viewModel.setSleepTimer(nextTimer)
                     },
-                    onAdjustOffset = { viewModel.adjustLyricsOffset(current, it) },
+                    onAdjustOffset = { viewModel.adjustLyricsOffset(effectiveTrack, it) },
                     onSubmitComment = viewModel::submitComment,
+                    isAnalyzingLyrics = isAnalyzingLyrics,
+                    lyricsError = lyricsError,
+                    onRetryAnalyzeLyrics = { viewModel.retryAnalyzeLyrics(effectiveTrack) },
                 )
             }
         }

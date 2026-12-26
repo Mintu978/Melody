@@ -16,12 +16,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -32,31 +30,28 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Dataset
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,10 +69,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -102,78 +93,42 @@ import com.example.data.defaultLyricsModeForTrack
 import com.example.data.parseLrcCues
 import com.example.ui.MelodyTab
 import com.example.ui.theme.JetBrainsMonoFont
-import com.example.ui.theme.MelodyBlack
-import com.example.ui.theme.MelodyBlueGlow
 import com.example.ui.theme.MelodyCanvas
-import com.example.ui.theme.MelodyGlassBorder
-import com.example.ui.theme.MelodyGlassDark
-import com.example.ui.theme.MelodyGlassSurface
-import com.example.ui.theme.MelodyMagenta
-import com.example.ui.theme.MelodyPurple
-import com.example.ui.theme.MelodyPurpleBright
+import com.example.ui.theme.MelodyCrimson
+import com.example.ui.theme.MelodyCrimsonDeep
+import com.example.ui.theme.MelodyCrimsonSoft
+import com.example.ui.theme.MelodyDivider
+import com.example.ui.theme.MelodyOutline
+import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
 import com.example.ui.theme.MelodyTextSecondary
+import com.example.ui.theme.MelodyTextTertiary
 import com.example.ui.theme.fontFamilyForLyrics
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Purple-violet glowing rounded brand mark matching the reference header aesthetic.
+ * Circular vibrant scarlet badge matching the clean light aesthetic.
  */
 @Composable
 fun MelodyBrandMark(
     modifier: Modifier = Modifier,
     size: Dp = 36.dp,
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val scale = w / 512f
-
-        drawRoundRect(
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xFFC084FC), MelodyPurple, Color(0xFF6D28D9)),
-                start = Offset.Zero,
-                end = Offset(w, h),
-            ),
-            topLeft = Offset.Zero,
-            size = Size(w, h),
-            cornerRadius = CornerRadius(w * 0.28f, w * 0.28f),
-        )
-
-        val barWidth = 26f * scale
-        val barHeight = 96f * scale
-        val barTop = (h - barHeight) / 2f
-        val barRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-
-        drawRoundRect(
-            color = Color.White,
-            topLeft = Offset(118f * scale, barTop),
-            size = Size(barWidth, barHeight),
-            cornerRadius = barRadius,
-        )
-        drawRoundRect(
-            color = Color.White,
-            topLeft = Offset(368f * scale, barTop),
-            size = Size(barWidth, barHeight),
-            cornerRadius = barRadius,
-        )
-
-        val path = Path().apply {
-            moveTo(190f * scale, 338f * scale)
-            lineTo(190f * scale, 186f * scale)
-            cubicTo(190f * scale, 168f * scale, 212f * scale, 160f * scale, 224f * scale, 175f * scale)
-            lineTo(256f * scale, 222f * scale)
-            lineTo(288f * scale, 175f * scale)
-            cubicTo(300f * scale, 160f * scale, 322f * scale, 168f * scale, 322f * scale, 186f * scale)
-            lineTo(322f * scale, 338f * scale)
-        }
-        drawPath(
-            path = path,
-            color = Color.White,
-            style = Stroke(width = 32f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MelodyCrimson),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = "Melody",
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.56f),
         )
     }
 }
@@ -214,8 +169,8 @@ fun CoverArt(
 }
 
 /**
- * Floating Pill Bottom Navigation strictly matching the reference UI:
- * Profile (left) | raised glowing purple Home (center) | Library (right) | compact overflow menu (Studio/Search/Import).
+ * Crisp pure-white rounded bottom navigation bar matching the reference UI:
+ * Home | Explore | Library | Studio with vibrant scarlet active tint and soft silver inactive icons.
  */
 @Composable
 fun FloatingGlassBottomBar(
@@ -223,180 +178,85 @@ fun FloatingGlassBottomBar(
     onSelectTab: (MelodyTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showQuickMenu by remember { mutableStateOf(false) }
+    val navItems = remember {
+        listOf(
+            Triple(MelodyTab.HOME, "Home", Pair(Icons.Rounded.Home, Icons.Outlined.Home)),
+            Triple(MelodyTab.SEARCH, "Explore", Pair(Icons.Rounded.Explore, Icons.Outlined.Explore)),
+            Triple(MelodyTab.LIBRARY, "My Music", Pair(Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic)),
+            Triple(MelodyTab.STUDIO, "Studio", Pair(Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq)),
+        )
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(
+                elevation = 14.dp,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                ambientColor = Color(0x18000000),
+                spotColor = Color(0x18000000),
+            )
+            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+            .background(MelodySurface)
+            .border(
+                width = 0.75.dp,
+                color = MelodyDivider,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            )
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(56.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(62.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(MelodyGlassDark)
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.horizontalGradient(
-                            listOf(
-                                MelodyPurple.copy(alpha = 0.55f),
-                                MelodyMagenta.copy(alpha = 0.45f),
-                                MelodyPurple.copy(alpha = 0.55f),
-                            )
-                        ),
-                        shape = RoundedCornerShape(50),
-                    ),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    // Left: Profile
-                    val profileActive = selectedTab == MelodyTab.PROFILE
-                    Column(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectTab(MelodyTab.PROFILE) }
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .testTag("nav_profile"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            imageVector = if (profileActive) Icons.Rounded.Person else Icons.Outlined.Person,
-                            contentDescription = "Profile",
-                            tint = if (profileActive) Color.White else MelodyTextSecondary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            text = "Profile",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (profileActive) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (profileActive) Color.White else MelodyTextSecondary,
-                        )
-                    }
-
-                    // Spacer reserved for raised center Home button
-                    Spacer(Modifier.width(56.dp))
-
-                    // Right: Library
-                    val libraryActive = selectedTab == MelodyTab.LIBRARY
-                    Column(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectTab(MelodyTab.LIBRARY) }
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .testTag("nav_library"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            imageVector = if (libraryActive) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
-                            contentDescription = "Library",
-                            tint = if (libraryActive) Color.White else MelodyTextSecondary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            text = "Library",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (libraryActive) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (libraryActive) Color.White else MelodyTextSecondary,
-                        )
-                    }
+            navItems.forEach { (tab, label, icons) ->
+                val isActive = selectedTab == tab
+                val tint = if (isActive) MelodyCrimson else MelodyTextTertiary
+                val testTagName = when (tab) {
+                    MelodyTab.HOME -> "nav_home"
+                    MelodyTab.SEARCH -> "nav_search"
+                    MelodyTab.LIBRARY -> "nav_library"
+                    MelodyTab.STUDIO -> "nav_studio"
+                    MelodyTab.PROFILE -> "nav_profile"
                 }
-            }
 
-            // Right compact overflow button matching reference edge dots (quick access to Search / Studio / CSV Import)
-            Box {
-                IconButton(
-                    onClick = { showQuickMenu = true },
-                    modifier = Modifier.testTag("nav_more_menu"),
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelectTab(tab) }
+                        .padding(vertical = 4.dp)
+                        .testTag(testTagName),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "More destinations",
-                        tint = if (selectedTab == MelodyTab.STUDIO || selectedTab == MelodyTab.SEARCH) {
-                            MelodyPurpleBright
-                        } else {
-                            MelodyTextSecondary
-                        },
+                        imageVector = if (isActive) icons.first else icons.second,
+                        contentDescription = label,
+                        tint = tint,
+                        modifier = Modifier.size(23.dp),
                     )
-                }
-                DropdownMenu(
-                    expanded = showQuickMenu,
-                    onDismissRequest = { showQuickMenu = false },
-                    modifier = Modifier.background(MelodySurfaceElevated),
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Search", color = MelodyTextPrimary) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MelodyPurpleBright) },
-                        onClick = {
-                            showQuickMenu = false
-                            onSelectTab(MelodyTab.SEARCH)
-                        },
-                        modifier = Modifier.testTag("nav_search"),
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Creator Studio", color = MelodyTextPrimary) },
-                        leadingIcon = { Icon(Icons.Rounded.CloudUpload, null, tint = MelodyPurpleBright) },
-                        onClick = {
-                            showQuickMenu = false
-                            onSelectTab(MelodyTab.STUDIO)
-                        },
-                        modifier = Modifier.testTag("nav_studio"),
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Import Spotify CSV", color = MelodyTextPrimary) },
-                        leadingIcon = { Icon(Icons.Rounded.Dataset, null, tint = MelodyMagenta) },
-                        onClick = {
-                            showQuickMenu = false
-                            onSelectTab(MelodyTab.STUDIO)
-                        },
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                        color = tint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
                     )
                 }
             }
-        }
-
-        // Raised Glowing Purple Home Button centered right inside the pill
-        val homeActive = selectedTab == MelodyTab.HOME
-        Box(
-            modifier = Modifier
-                .offset(x = (-27).dp)
-                .size(54.dp)
-                .shadow(elevation = if (homeActive) 14.dp else 6.dp, shape = CircleShape, ambientColor = MelodyPurple, spotColor = MelodyMagenta)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        if (homeActive) listOf(MelodyPurpleBright, MelodyPurple, MelodyMagenta)
-                        else listOf(Color(0xFF4C2882), Color(0xFF2E1A52))
-                    )
-                )
-                .border(1.5.dp, Color.White.copy(alpha = if (homeActive) 0.35f else 0.14f), CircleShape)
-                .clickable { onSelectTab(MelodyTab.HOME) }
-                .testTag("nav_home"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Home,
-                contentDescription = "Home",
-                tint = Color.White,
-                modifier = Modifier.size(27.dp),
-            )
         }
     }
 }
 
 /**
- * Frosted glass pill Mini-Player matching reference mockup (circular art + title/artist + heart + circular play/pause).
+ * Clean floating white card Mini-Player with rounded art, deep charcoal title, heart, and scarlet play/pause button.
  */
 @Composable
 fun MiniPlayer(
@@ -412,16 +272,18 @@ fun MiniPlayer(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(36.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(Color(0xC23D364D), Color(0xC24A3E5D), Color(0xC2383148))
-                )
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .shadow(
+                elevation = 10.dp,
+                shape = RoundedCornerShape(22.dp),
+                ambientColor = Color(0x16000000),
+                spotColor = Color(0x16000000),
             )
-            .border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(36.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(MelodySurface)
+            .border(0.8.dp, MelodyDivider, RoundedCornerShape(22.dp))
             .clickable(onClick = onOpenNowPlaying)
-            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)
+            .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 7.dp)
             .testTag("mini_player_bar"),
     ) {
         Row(
@@ -431,8 +293,8 @@ fun MiniPlayer(
             CoverArt(
                 coverKey = track.coverKey,
                 contentDescription = track.title,
-                modifier = Modifier.size(48.dp).clip(CircleShape),
-                cornerRadius = 24.dp,
+                modifier = Modifier.size(44.dp),
+                cornerRadius = 12.dp,
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -440,14 +302,14 @@ fun MiniPlayer(
                     text = track.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = MelodyTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = MelodyTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -459,16 +321,17 @@ fun MiniPlayer(
                 Icon(
                     imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = if (isLiked) "Unlike" else "Like",
-                    tint = if (isLiked) MelodyMagenta else Color.White,
-                    modifier = Modifier.size(21.dp),
+                    tint = if (isLiked) MelodyCrimson else MelodyTextSecondary,
+                    modifier = Modifier.size(20.dp),
                 )
             }
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .size(40.dp)
+                    .shadow(6.dp, CircleShape, ambientColor = MelodyCrimson, spotColor = MelodyCrimson)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.28f))
+                    .background(MelodyCrimson)
                     .clickable(onClick = onTogglePlay)
                     .testTag("mini_play_pause_button"),
                 contentAlignment = Alignment.Center,
@@ -496,28 +359,28 @@ fun generateWaveformPeaksForSeed(seed: String, barCount: Int = 52): List<Float> 
 }
 
 /**
- * Interactive audio waveform seekbar matching reference Now Playing & Lyrics screens:
- * unplayed bars white, played bars vibrant electric-violet/magenta gradient.
+ * Interactive audio waveform seekbar matching the clean white Now Playing deck:
+ * played bars in vibrant Scarlet Red, unplayed bars in soft cool gray.
  */
 @Composable
 fun InteractiveWaveformSeekbar(
     peaks: List<Float>,
     progress: Float,
-    gradientPlayed: Boolean = true,
     onSeekFraction: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    gradientPlayed: Boolean = true,
 ) {
     val playedBrush = if (gradientPlayed) {
-        Brush.horizontalGradient(listOf(MelodyBlueGlow, MelodyPurpleBright, MelodyMagenta))
+        Brush.horizontalGradient(listOf(MelodyCrimson, MelodyCrimsonDeep))
     } else {
-        Brush.horizontalGradient(listOf(Color.White, Color.White))
+        Brush.horizontalGradient(listOf(MelodyCrimson, MelodyCrimson))
     }
-    val inactiveColor = Color.White.copy(alpha = 0.65f)
+    val inactiveColor = Color(0xFFD9DDE7)
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(44.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
@@ -579,7 +442,8 @@ fun WaveformVisualizer(
 }
 
 /**
- * Centered atmospheric synced lyrics panel matching the reference Lyrics screen.
+ * Clean centered synced lyrics panel matching the light reference Lyrics screen:
+ * inactive lines in soft slate gray, active line bold in vibrant Scarlet Red (#E51D2E).
  */
 @Composable
 fun SyncedLyricsPanel(
@@ -589,6 +453,9 @@ fun SyncedLyricsPanel(
     onSeekTo: (Long) -> Unit,
     onAdjustOffset: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    isAnalyzing: Boolean = false,
+    errorMessage: String? = null,
+    onRetryAnalyze: (() -> Unit)? = null,
 ) {
     val defaultMode = remember(track.id, track.language, track.lyricsLrc) {
         defaultLyricsModeForTrack(track)
@@ -630,7 +497,7 @@ fun SyncedLyricsPanel(
     val listState = rememberLazyListState()
     LaunchedEffect(activeIdx, displayItems.size) {
         if (activeIdx >= 0 && displayItems.isNotEmpty()) {
-            val target = (activeIdx - 1).coerceIn(0, displayItems.lastIndex)
+            val target = (activeIdx - 2).coerceIn(0, displayItems.lastIndex)
             listState.animateScrollToItem(target)
         }
     }
@@ -638,7 +505,7 @@ fun SyncedLyricsPanel(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (displayItems.isEmpty()) {
@@ -646,29 +513,79 @@ fun SyncedLyricsPanel(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "No synced lyrics available yet for this track.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.78f),
-                    textAlign = TextAlign.Center,
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (isAnalyzing) {
+                        CircularProgressIndicator(
+                            color = MelodyCrimson,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(30.dp),
+                        )
+                        Text(
+                            text = "Analyzing & syncing lyrics...",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MelodyTextPrimary,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "Detecting language and aligning lines with AI",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MelodyTextSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                    } else if (!errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MelodyTextSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (onRetryAnalyze != null) {
+                            OutlinedButton(
+                                onClick = onRetryAnalyze,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.height(48.dp).testTag("retry_lyrics_button"),
+                            ) {
+                                Text("Retry AI Lyrics", color = MelodyCrimson)
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "No synced lyrics loaded yet for this track.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MelodyTextSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (onRetryAnalyze != null) {
+                            OutlinedButton(
+                                onClick = onRetryAnalyze,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.height(48.dp).testTag("analyze_lyrics_button"),
+                            ) {
+                                Text("Analyze with AI", color = MelodyCrimson)
+                            }
+                        }
+                    }
+                }
             }
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(top = 36.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(top = 24.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 itemsIndexed(displayItems) { idx, (ts, text) ->
                     val isActive = idx == activeIdx
                     val color by animateColorAsState(
-                        targetValue = if (isActive) Color.White else Color.White.copy(alpha = 0.56f),
+                        targetValue = if (isActive) MelodyCrimson else MelodyTextSecondary,
                         label = "lyricColor",
                     )
                     val fontSize by animateFloatAsState(
-                        targetValue = if (isActive) 23f else 18f,
+                        targetValue = if (isActive) 17.5f else 15f,
                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                         label = "lyricSize",
                     )
@@ -677,7 +594,7 @@ fun SyncedLyricsPanel(
                         fontFamily = fontFamilyForLyrics(text),
                         fontSize = fontSize.sp,
                         fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                        lineHeight = (fontSize + 9f).sp,
+                        lineHeight = (fontSize + 8f).sp,
                         color = color,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
@@ -692,7 +609,7 @@ fun SyncedLyricsPanel(
             }
         }
 
-        // Compact, unobtrusive language switcher + offset row
+        // Compact light language switcher + offset row
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.Center,
@@ -704,7 +621,7 @@ fun SyncedLyricsPanel(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(50))
-                        .background(if (selected) MelodyPurple.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f))
+                        .background(if (selected) MelodyCrimson else MelodySurfaceElevated)
                         .clickable { displayMode = mode }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                         .testTag("lyrics_mode_${mode.name.lowercase()}"),
@@ -714,7 +631,7 @@ fun SyncedLyricsPanel(
                         text = mode.label,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = Color.White,
+                        color = if (selected) Color.White else MelodyTextPrimary,
                         maxLines = 1,
                     )
                 }
@@ -724,24 +641,27 @@ fun SyncedLyricsPanel(
                 onClick = { onAdjustOffset(-250L) },
                 modifier = Modifier.testTag("lyrics_offset_minus"),
             ) {
-                Icon(Icons.Rounded.Remove, "Shift earlier", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Remove, "Shift earlier", tint = MelodyTextSecondary, modifier = Modifier.size(16.dp))
             }
             Text(
                 text = "${if (offsetMs >= 0) "+" else ""}${offsetMs}ms",
                 fontFamily = JetBrainsMonoFont,
                 fontSize = 10.sp,
-                color = Color.White.copy(alpha = 0.65f),
+                color = MelodyTextSecondary,
             )
             IconButton(
                 onClick = { onAdjustOffset(250L) },
                 modifier = Modifier.testTag("lyrics_offset_plus"),
             ) {
-                Icon(Icons.Rounded.Add, "Shift later", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Add, "Shift later", tint = MelodyTextSecondary, modifier = Modifier.size(16.dp))
             }
         }
     }
 }
 
+/**
+ * Clean light onboarding / Google Sign-In screen matching the top-middle screen of image_f295501e.png.
+ */
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
@@ -752,117 +672,176 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    Box(
+    fun launchGoogleAuth() {
+        if (isLoading) return
+        errorMsg = null
+        isLoading = true
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                isLoading = false
+                onAuthSuccess()
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                errorMsg = msg
+            },
+            scope = scope,
+            onAuthCancelled = { isLoading = false },
+        )
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF2B134D), MelodyCanvas, MelodyBlack)
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(MelodyCanvas)
+            .statusBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Upper artwork showcase matching the crisp light portrait card
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 36.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = RoundedCornerShape(24.dp),
+                        ambientColor = Color(0x22000000),
+                        spotColor = Color(0x22000000),
+                    )
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MelodySurface),
+            ) {
+                AsyncImage(
+                    model = R.drawable.img_crimson_concert_hero_1798135886094,
+                    contentDescription = "Melody showcase artwork",
+                    placeholder = painterResource(R.drawable.img_crimson_concert_hero_1798135886094),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // Pure White rounded bottom sheet card
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 18.dp,
+                    shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+                    ambientColor = Color(0x16000000),
+                    spotColor = Color(0x16000000),
+                )
+                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                .background(MelodySurface)
+                .navigationBarsPadding()
+                .padding(horizontal = 28.dp, vertical = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(12.dp))
+            MelodyBrandMark(size = 44.dp)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Listen Music Everytime",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MelodyTextPrimary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Stream Ethiopian & global full-length tracks with real-time synced Amharic, Romanized, and English lyrics.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MelodyTextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .border(1.dp, MelodyGlassBorder.copy(alpha = 0.6f), RoundedCornerShape(22.dp)),
-                ) {
-                    AsyncImage(
-                        model = R.drawable.img_hero_studio_1798112302841,
-                        contentDescription = "Melody studio hero banner",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Spacer(Modifier.height(28.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    MelodyBrandMark(size = 46.dp)
-                    Text(
-                        text = "Melody",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MelodyTextPrimary,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
+            if (!errorMsg.isNullOrBlank()) {
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Stream music, explore artists, and sing along with synced Amharic & English lyrics.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MelodyTextSecondary,
+                    text = errorMsg.orEmpty(),
+                    color = MelodyCrimson,
+                    style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
 
-            Column(
+            Spacer(Modifier.height(28.dp))
+
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (!errorMsg.isNullOrBlank()) {
+                TextButton(
+                    onClick = { launchGoogleAuth() },
+                    enabled = !isLoading,
+                    modifier = Modifier.height(48.dp).testTag("auth_sign_in_secondary_button"),
+                ) {
                     Text(
-                        text = errorMsg.orEmpty(),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(bottom = 12.dp),
+                        text = "Sign In",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MelodyTextSecondary,
                     )
                 }
-                Button(
-                    onClick = {
-                        errorMsg = null
-                        isLoading = true
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isLoading = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMsg = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = { isLoading = false },
-                        )
-                    },
-                    enabled = !isLoading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MelodyPurple,
-                        contentColor = Color.White,
-                    ),
-                    shape = RoundedCornerShape(50),
+
+                // Active scarlet indicator bar + dots
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MelodyCrimson),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(MelodyOutline),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(MelodyOutline),
+                    )
+                }
+
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
+                        .height(48.dp)
+                        .shadow(10.dp, RoundedCornerShape(50), ambientColor = MelodyCrimson, spotColor = MelodyCrimson)
+                        .clip(RoundedCornerShape(50))
+                        .background(MelodyCrimson)
+                        .clickable(enabled = !isLoading) { launchGoogleAuth() }
+                        .padding(horizontal = 26.dp)
                         .testTag("google_sign_in_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                             color = Color.White,
-                            strokeWidth = 2.5.dp,
+                            strokeWidth = 2.dp,
                         )
                     } else {
                         Text(
-                            text = "Continue with Google",
+                            text = "Get Started",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
+                            color = Color.White,
                         )
                     }
                 }

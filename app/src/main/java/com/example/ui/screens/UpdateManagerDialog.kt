@@ -34,10 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AppRelease
 import com.example.ui.theme.JetBrainsMonoFont
-import com.example.ui.theme.MelodyGlassBorder
-import com.example.ui.theme.MelodyMagenta
-import com.example.ui.theme.MelodyPurple
-import com.example.ui.theme.MelodyPurpleBright
+import com.example.ui.theme.MelodyCanvas
+import com.example.ui.theme.MelodyCoralGlow
+import com.example.ui.theme.MelodyCrimson
+import com.example.ui.theme.MelodyDivider
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
@@ -61,11 +61,11 @@ fun UpdateManagerDialog(
         .lineSequence()
         .firstOrNull { it.isNotBlank() }
         ?.take(96)
-        ?: "Fresh glass UI, artist pages, and Spotify catalog import."
+        ?: "Fresh light scarlet UI, artist pages, and Amharic catalog streaming."
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MelodySurfaceElevated,
+        containerColor = MelodySurface,
         shape = RoundedCornerShape(24.dp),
         title = {
             Row(
@@ -77,7 +77,7 @@ fun UpdateManagerDialog(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(
-                            Brush.linearGradient(listOf(MelodyPurple, MelodyMagenta))
+                            Brush.linearGradient(listOf(MelodyCrimson, MelodyCoralGlow))
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -99,7 +99,7 @@ fun UpdateManagerDialog(
                         text = "v${latestRelease.versionName} • ${latestRelease.commitSha.take(7)}",
                         fontFamily = JetBrainsMonoFont,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MelodyPurpleBright,
+                        color = MelodyCrimson,
                     )
                 }
             }
@@ -109,8 +109,8 @@ fun UpdateManagerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MelodySurface)
-                    .border(0.75.dp, MelodyGlassBorder.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .background(MelodyCanvas)
+                    .border(0.75.dp, MelodyDivider, RoundedCornerShape(16.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -128,20 +128,20 @@ fun UpdateManagerDialog(
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(50)),
-                            color = MelodyPurpleBright,
-                            trackColor = Color.White.copy(alpha = 0.14f),
+                            color = MelodyCrimson,
+                            trackColor = MelodySurfaceElevated,
                         )
                         Text(
                             text = "Downloading update… ${(updateProgress * 100).toInt()}%",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MelodyPurpleBright,
+                            color = MelodyCrimson,
                         )
                     }
                 } else {
                     Button(
                         onClick = { onApplyPatch(latestRelease) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MelodyPurple,
+                            containerColor = MelodyCrimson,
                             contentColor = Color.White,
                         ),
                         shape = RoundedCornerShape(50),

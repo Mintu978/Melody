@@ -25,10 +25,10 @@ object AudioSynthesizer {
         val pcm = ShortArray(totalSamples)
 
         when (seed.lowercase()) {
-            "tizita" -> synthTizita(pcm)
+            "tizita", "ethio-jazz", "amharic" -> synthTizita(pcm)
             "eskista" -> synthEskista(pcm)
             "mezmur" -> synthMezmur(pcm)
-            "hiphop" -> synthHipHop(pcm)
+            "hiphop", "hip-hop" -> synthHipHop(pcm)
             "reggae" -> synthReggae(pcm)
             else -> synthPop(pcm)
         }

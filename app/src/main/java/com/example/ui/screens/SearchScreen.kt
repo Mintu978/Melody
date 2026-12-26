@@ -28,11 +28,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -55,9 +57,10 @@ import com.example.ui.theme.GenreReggaeStart
 import com.example.ui.theme.GenreTizitaEnd
 import com.example.ui.theme.GenreTizitaStart
 import com.example.ui.theme.MelodyCanvas
+import com.example.ui.theme.MelodyCrimson
+import com.example.ui.theme.MelodyCrimsonSoft
 import com.example.ui.theme.MelodyDivider
-import com.example.ui.theme.MelodyGreen
-import com.example.ui.theme.MelodySurfaceElevated
+import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodyTextPrimary
 import com.example.ui.theme.MelodyTextSecondary
 
@@ -87,8 +90,9 @@ fun SearchScreen(
     ) {
         item {
             Text(
-                text = "Search",
+                text = "Explore",
                 style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 color = MelodyTextPrimary,
             )
         }
@@ -98,34 +102,60 @@ fun SearchScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("Search Amharic songs, artists, or lyrics...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MelodyTextSecondary) },
+                    placeholder = {
+                        Text(
+                            text = "Search Amharic songs, artists, or lyrics...",
+                            color = MelodyTextSecondary,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MelodyTextSecondary,
+                        )
+                    },
                     trailingIcon = {
                         if (query.isNotEmpty() || selectedGenre != null) {
                             IconButton(onClick = { onQueryChange(""); onSelectGenre(null) }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = MelodyTextSecondary)
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = MelodyTextSecondary,
+                                )
                             }
                         }
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onSearchOnline(query) }),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(26.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MelodySurfaceElevated,
-                        unfocusedContainerColor = MelodySurfaceElevated,
-                        focusedBorderColor = MelodyGreen,
-                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = MelodySurface,
+                        unfocusedContainerColor = MelodySurface,
+                        focusedBorderColor = MelodyCrimson,
+                        unfocusedBorderColor = MelodyDivider,
                         focusedTextColor = MelodyTextPrimary,
                         unfocusedTextColor = MelodyTextPrimary,
+                        cursorColor = MelodyCrimson,
                     ),
-                    modifier = Modifier.fillMaxWidth().testTag("search_input"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = RoundedCornerShape(26.dp),
+                            ambientColor = Color(0x12000000),
+                            spotColor = Color(0x12000000),
+                        )
+                        .testTag("search_input"),
                 )
                 if (isLoadingCatalog) {
                     LinearProgressIndicator(
-                        color = MelodyGreen,
-                        trackColor = MelodySurfaceElevated,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                        color = MelodyCrimson,
+                        trackColor = MelodyCrimsonSoft,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp)),
                     )
                 }
             }
@@ -134,8 +164,9 @@ fun SearchScreen(
         item {
             Column {
                 Text(
-                    text = "Browse All",
+                    text = "Browse Genres",
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     color = MelodyTextPrimary,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -152,13 +183,26 @@ fun SearchScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(68.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .shadow(
+                                            elevation = if (selected) 10.dp else 4.dp,
+                                            shape = RoundedCornerShape(16.dp),
+                                            ambientColor = Color(0x16000000),
+                                            spotColor = Color(0x16000000),
+                                        )
+                                        .clip(RoundedCornerShape(16.dp))
                                         .background(Brush.linearGradient(listOf(start, end)))
                                         .then(
-                                            if (selected) Modifier.border(2.dp, MelodyGreen, RoundedCornerShape(12.dp))
-                                            else Modifier
+                                            if (selected) {
+                                                Modifier.border(
+                                                    width = 2.5.dp,
+                                                    color = MelodyTextPrimary,
+                                                    shape = RoundedCornerShape(16.dp),
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
                                         )
-                                        .clickable { onSelectGenre(genre) }
+                                        .clickable { onSelectGenre(if (selected) null else genre) }
                                         .padding(14.dp)
                                         .testTag("genre_tile_${genre.lowercase()}"),
                                     contentAlignment = Alignment.BottomStart,
@@ -167,7 +211,7 @@ fun SearchScreen(
                                         text = genre,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MelodyTextPrimary,
+                                        color = Color.White,
                                     )
                                 }
                             }
@@ -178,25 +222,43 @@ fun SearchScreen(
         }
 
         item {
-            Text(
-                text = when {
-                    selectedGenre != null -> selectedGenre
-                    query.isNotBlank() -> "Results"
-                    else -> "All Tracks"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                color = MelodyTextPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = when {
+                        selectedGenre != null -> selectedGenre
+                        query.isNotBlank() -> "Results"
+                        else -> "All Tracks"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MelodyTextPrimary,
+                )
+                Text(
+                    text = "${results.size} songs",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MelodyTextSecondary,
+                )
+            }
         }
 
         if (results.isEmpty()) {
             item {
-                Text(
-                    text = if (isLoadingCatalog) "Searching live catalogs..." else "No songs matched \"$query\".",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MelodyTextSecondary,
-                    modifier = Modifier.padding(vertical = 20.dp),
-                )
+                Surface(
+                    color = MelodySurface,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (isLoadingCatalog) "Searching live catalogs..." else "No songs matched \"$query\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MelodyTextSecondary,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
             }
         } else {
             itemsIndexed(results, key = { _, t -> t.id }) { index, track ->
@@ -209,7 +271,20 @@ fun SearchScreen(
                         append(track.sourceName)
                     }
                 }
-                Column {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(
+                            when {
+                                results.size == 1 -> RoundedCornerShape(18.dp)
+                                index == 0 -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                                index == results.lastIndex -> RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+                                else -> RoundedCornerShape(0.dp)
+                            }
+                        )
+                        .background(MelodySurface)
+                        .padding(horizontal = 14.dp),
+                ) {
                     TrackListRow(
                         track = track,
                         isActive = track.id == currentTrackId,
@@ -219,7 +294,7 @@ fun SearchScreen(
                     if (index < results.lastIndex) {
                         HorizontalDivider(
                             color = MelodyDivider,
-                            thickness = 0.5.dp,
+                            thickness = 0.75.dp,
                             modifier = Modifier.padding(start = 64.dp),
                         )
                     }
@@ -230,10 +305,10 @@ fun SearchScreen(
 }
 
 private fun genreGradient(genre: String): Pair<Color, Color> = when (genre) {
-    "Amharic" -> Color(0xFF7B2FF7) to Color(0xFFD61F69)
+    "Amharic" -> Color(0xFFE51D2E) to Color(0xFFB91C1C)
     "Tizita" -> GenreTizitaStart to GenreTizitaEnd
     "Eskista" -> GenreEskistaStart to GenreEskistaEnd
-    "Ethio-Jazz" -> Color(0xFF3E1F92) to Color(0xFF00838F)
+    "Ethio-Jazz" -> Color(0xFF7F1D1D) to Color(0xFFDC2626)
     "Pop" -> GenrePopStart to GenrePopEnd
     "Hip-Hop" -> GenreHipHopStart to GenreHipHopEnd
     "Mezmur" -> GenreMezmurStart to GenreMezmurEnd

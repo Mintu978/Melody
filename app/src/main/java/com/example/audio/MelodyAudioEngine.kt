@@ -2,13 +2,18 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.media.audiofx.AudioEffect
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.os.Build
 import android.util.Log
+import androidx.core.net.toUri
 import com.example.data.AudioQualityMode
 import com.example.data.Track
 import kotlinx.coroutines.Dispatchers
@@ -32,20 +37,27 @@ data class PlaybackState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val qualityMode: AudioQualityMode = AudioQualityMode.ENHANCED,
+    val qualityMode: AudioQualityMode = AudioQualityMode.ORIGINAL,
     val shuffleEnabled: Boolean = false,
     val repeatEnabled: Boolean = false,
     val sleepTimerMinutes: Int? = null,
-    val dspSummary: String = "Original Master • Bit-exact",
+    val dspSummary: String = "Original Master • Clear Unmuted Output",
     val error: String? = null,
 )
 
-class MelodyAudioEngine(private val context: Context) {
+class MelodyAudioEngine(context: Context) {
     private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mediaAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+
     private var mediaPlayer: MediaPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
+    private var activeFocusRequest: AudioFocusRequest? = null
 
     @Volatile
     private var playbackGeneration: Long = 0L
@@ -63,14 +75,42 @@ class MelodyAudioEngine(private val context: Context) {
 
     var onTrackCompleted: (() -> Unit)? = null
 
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        val player = mediaPlayer ?: return@OnAudioFocusChangeListener
+        if (!isPrepared || hasError) return@OnAudioFocusChangeListener
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                runCatching {
+                    if (player.isPlaying) player.pause()
+                }
+                _state.value = _state.value.copy(isPlaying = false)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                runCatching {
+                    if (player.isPlaying) player.pause()
+                }
+                _state.value = _state.value.copy(isPlaying = false)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                runCatching { player.setVolume(0.28f, 0.28f) }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                runCatching { player.setVolume(1.0f, 1.0f) }
+            }
+        }
+    }
+
     suspend fun playTrack(track: Track) {
         val generation = ++playbackGeneration
         try {
-            val remoteUrl = track.streamUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                ?: track.localAudioPath?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            val remoteUrl = track.streamUrl
+                ?.takeIf { (it.startsWith("http://") || it.startsWith("https://")) && !isWebPageUrl(it) }
+                ?: track.localAudioPath
+                    ?.takeIf { (it.startsWith("http://") || it.startsWith("https://")) && !isWebPageUrl(it) }
 
             releasePlayerOnly()
             pendingPlayWhenPrepared = true
+            ensureAudioOutputActiveAndFocus()
 
             if (remoteUrl != null) {
                 _state.value = _state.value.copy(
@@ -86,90 +126,83 @@ class MelodyAudioEngine(private val context: Context) {
                 }
                 if (generation != playbackGeneration) return
 
-                if (resolvedUrl == null) {
-                    Log.e(TAG, "Unable to resolve stream URL for ${track.title}")
-                    _state.value = _state.value.copy(
-                        currentTrack = track,
-                        isPlaying = false,
-                        error = "Stream unavailable right now. Try another track.",
-                    )
-                    return
-                }
+                if (resolvedUrl != null) {
+                    val player = MediaPlayer()
+                    mediaPlayer = player
+                    isPreparing = true
+                    isPrepared = false
+                    hasError = false
 
-                val player = MediaPlayer()
-                mediaPlayer = player
-                isPreparing = true
-                isPrepared = false
-                hasError = false
-
-                player.apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    setDataSource(
-                        appContext,
-                        Uri.parse(resolvedUrl),
-                        mapOf("User-Agent" to STREAM_USER_AGENT),
-                    )
-                    setOnPreparedListener { mp ->
-                        if (generation != playbackGeneration || mp !== mediaPlayer) {
-                            runCatching { mp.release() }
-                            return@setOnPreparedListener
-                        }
-                        isPreparing = false
-                        isPrepared = true
-                        hasError = false
-                        attachNonDestructiveDsp(mp.audioSessionId)
-                        applyQualityMode(_state.value.qualityMode)
-                        val shouldStart = pendingPlayWhenPrepared
-                        if (shouldStart) {
-                            runCatching { mp.start() }.onFailure { err ->
-                                Log.e(TAG, "Failed to start prepared stream for ${track.title}", err)
-                                handlePlayerFailure(generation, track, "Stream unavailable right now.")
+                    player.apply {
+                        setAudioAttributes(mediaAudioAttributes)
+                        setVolume(1.0f, 1.0f)
+                        setDataSource(
+                            appContext,
+                            resolvedUrl.toUri(),
+                            mapOf("User-Agent" to STREAM_USER_AGENT),
+                        )
+                        setOnPreparedListener { mp ->
+                            if (generation != playbackGeneration || mp !== mediaPlayer) {
+                                runCatching { mp.release() }
                                 return@setOnPreparedListener
                             }
-                        }
-                        val realDuration = runCatching { mp.duration.toLong() }.getOrDefault(0L)
-                        _state.value = _state.value.copy(
-                            currentTrack = track,
-                            isPlaying = shouldStart,
-                            positionMs = 0L,
-                            durationMs = realDuration.takeIf { it > 0L } ?: track.durationMs,
-                            error = null,
-                        )
-                    }
-                    setOnCompletionListener { mp ->
-                        if (generation != playbackGeneration || mp !== mediaPlayer || !isPrepared || hasError) {
-                            return@setOnCompletionListener
-                        }
-                        if (_state.value.repeatEnabled) {
-                            runCatching {
-                                mp.seekTo(0)
-                                mp.start()
+                            isPreparing = false
+                            isPrepared = true
+                            hasError = false
+                            ensureAudioOutputActiveAndFocus()
+                            mp.setVolume(1.0f, 1.0f)
+                            applyQualityMode(_state.value.qualityMode, mp.audioSessionId)
+                            val shouldStart = pendingPlayWhenPrepared
+                            if (shouldStart) {
+                                runCatching { mp.start() }.onFailure { err ->
+                                    Log.e(TAG, "Failed to start prepared stream for ${track.title}", err)
+                                    handlePlayerFailure(generation, track, "Stream unavailable right now.")
+                                    return@setOnPreparedListener
+                                }
                             }
-                        } else {
-                            _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
-                            onTrackCompleted?.invoke()
+                            val realDuration = runCatching { mp.duration.toLong() }.getOrDefault(0L)
+                            _state.value = _state.value.copy(
+                                currentTrack = track,
+                                isPlaying = shouldStart,
+                                positionMs = 0L,
+                                durationMs = realDuration.takeIf { it > 0L } ?: track.durationMs,
+                                error = null,
+                            )
                         }
-                    }
-                    setOnErrorListener { _, what, extra ->
-                        if (generation == playbackGeneration) {
-                            Log.e(TAG, "Stream error ($what/$extra) for ${track.title}")
-                            handlePlayerFailure(generation, track, "Stream unavailable right now. Try another track.")
+                        setOnCompletionListener { mp ->
+                            if (generation != playbackGeneration || mp !== mediaPlayer || !isPrepared || hasError) {
+                                return@setOnCompletionListener
+                            }
+                            if (_state.value.repeatEnabled) {
+                                runCatching {
+                                    mp.seekTo(0)
+                                    mp.setVolume(1.0f, 1.0f)
+                                    mp.start()
+                                }
+                            } else {
+                                _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
+                                onTrackCompleted?.invoke()
+                            }
                         }
-                        true
+                        setOnErrorListener { _, what, extra ->
+                            if (generation == playbackGeneration) {
+                                Log.e(TAG, "Stream error ($what/$extra) for ${track.title}")
+                                handlePlayerFailure(generation, track, "Stream unavailable right now. Try another track.")
+                            }
+                            true
+                        }
+                        prepareAsync()
                     }
-                    prepareAsync()
+                    return
                 }
-                return
+                Log.w(TAG, "Stream URL unresolved for ${track.title}; using local synthesized preview fallback")
             }
 
             val fileToPlay = withContext(Dispatchers.IO) {
                 when {
-                    !track.localAudioPath.isNullOrBlank() && File(track.localAudioPath).exists() ->
+                    !track.localAudioPath.isNullOrBlank() &&
+                        !track.localAudioPath.startsWith("http") &&
+                        File(track.localAudioPath).exists() ->
                         File(track.localAudioPath)
                     !track.synthSeed.isNullOrBlank() ->
                         AudioSynthesizer.ensureWavFile(appContext.cacheDir, track.synthSeed, track.durationMs)
@@ -186,12 +219,8 @@ class MelodyAudioEngine(private val context: Context) {
             hasError = false
 
             player.apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
+                setAudioAttributes(mediaAudioAttributes)
+                setVolume(1.0f, 1.0f)
                 setDataSource(fileToPlay.absolutePath)
                 setOnCompletionListener { mp ->
                     if (generation != playbackGeneration || mp !== mediaPlayer || !isPrepared || hasError) {
@@ -200,6 +229,7 @@ class MelodyAudioEngine(private val context: Context) {
                     if (_state.value.repeatEnabled) {
                         runCatching {
                             mp.seekTo(0)
+                            mp.setVolume(1.0f, 1.0f)
                             mp.start()
                         }
                     } else {
@@ -223,9 +253,10 @@ class MelodyAudioEngine(private val context: Context) {
             isPreparing = false
             isPrepared = true
             hasError = false
+            ensureAudioOutputActiveAndFocus()
+            player.setVolume(1.0f, 1.0f)
             player.start()
-            attachNonDestructiveDsp(player.audioSessionId)
-            applyQualityMode(_state.value.qualityMode)
+            applyQualityMode(_state.value.qualityMode, player.audioSessionId)
 
             _state.value = _state.value.copy(
                 currentTrack = track,
@@ -260,9 +291,63 @@ class MelodyAudioEngine(private val context: Context) {
         )
     }
 
+    private fun isWebPageUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return "youtube.com/" in lower || "youtu.be/" in lower || "music.youtube.com/" in lower
+    }
+
     /**
-     * Follows multi-hop HTTP redirects (used by Audius content nodes) on IO thread so
-     * MediaPlayer receives a direct CDN audio URL and fails fast if a stream returns 4xx/5xx.
+     * Unmutes STREAM_MUSIC if muted and requests media AudioFocus so audio output is audible.
+     */
+    private fun ensureAudioOutputActiveAndFocus() {
+        runCatching {
+            if (audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (currentVol == 0 && maxVol > 0) {
+                audioManager.setStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    (maxVol * 0.65f).toInt().coerceAtLeast(1),
+                    0,
+                )
+            }
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = activeFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(mediaAudioAttributes)
+                    .setAcceptsDelayedFocusGain(true)
+                    .setOnAudioFocusChangeListener(audioFocusListener)
+                    .build()
+                    .also { activeFocusRequest = it }
+                audioManager.requestAudioFocus(request)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    audioFocusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN,
+                )
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                activeFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(audioFocusListener)
+            }
+        }
+    }
+
+    /**
+     * Follows multi-hop HTTP redirects (used by Audius & Archive CDNs) on IO thread so
+     * MediaPlayer receives a direct audio stream URL without triggering Range 416/403 rejections.
      */
     private fun resolveDirectStreamUrl(initialUrl: String): String? {
         var current = initialUrl
@@ -275,7 +360,6 @@ class MelodyAudioEngine(private val context: Context) {
                     readTimeout = 8_000
                     requestMethod = "GET"
                     setRequestProperty("User-Agent", STREAM_USER_AGENT)
-                    setRequestProperty("Range", "bytes=0-0")
                 }
                 val code = conn.responseCode
                 when (code) {
@@ -286,7 +370,14 @@ class MelodyAudioEngine(private val context: Context) {
                         val location = conn.getHeaderField("Location") ?: return null
                         current = URL(URL(current), location).toString()
                     }
-                    in 200..299 -> return current
+                    in 200..299 -> {
+                        val contentType = conn.contentType.orEmpty().lowercase()
+                        if (contentType.startsWith("text/html")) {
+                            Log.w(TAG, "Stream preflight returned HTML for $current")
+                            return null
+                        }
+                        return current
+                    }
                     else -> {
                         Log.w(TAG, "Stream preflight HTTP $code for $current")
                         return null
@@ -305,76 +396,95 @@ class MelodyAudioEngine(private val context: Context) {
     /** Zero-restart non-destructive A/B switching between Original Master and Enhanced DSP. */
     fun setQualityMode(mode: AudioQualityMode) {
         _state.value = _state.value.copy(qualityMode = mode)
-        if (isPrepared && !hasError) {
-            applyQualityMode(mode)
-        }
-    }
-
-    private fun attachNonDestructiveDsp(sessionId: Int) {
-        releaseEffects()
-        try {
-            loudnessEnhancer = LoudnessEnhancer(sessionId)
-        } catch (_: Exception) {
-        }
-        try {
-            bassBoost = BassBoost(0, sessionId)
-        } catch (_: Exception) {
-        }
-        try {
-            equalizer = Equalizer(0, sessionId)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun applyQualityMode(mode: AudioQualityMode) {
-        val enhanced = mode == AudioQualityMode.ENHANCED
-        try {
-            loudnessEnhancer?.apply {
-                setTargetGain(if (enhanced) 380 else 0) // Gentle ~+3.8dB loudness normalization without clipping
-                enabled = enhanced
-            }
-        } catch (_: Exception) {
-        }
-        try {
-            bassBoost?.apply {
-                if (strengthSupported) setStrength(if (enhanced) 260 else 0)
-                enabled = enhanced
-            }
-        } catch (_: Exception) {
-        }
-        try {
-            equalizer?.apply {
-                val bands = numberOfBands.toInt()
-                val minLevel = bandLevelRange[0]
-                val maxLevel = bandLevelRange[1]
-                for (band in 0 until bands) {
-                    val centerHz = getCenterFreq(band.toShort()) / 1000
-                    val target = if (!enhanced) {
-                        0
-                    } else when {
-                        centerHz < 160 -> 240
-                        centerHz in 160..600 -> -80
-                        centerHz in 2500..8000 -> 280
-                        else -> 180
-                    }
-                    setBandLevel(band.toShort(), target.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort())
+        val player = mediaPlayer
+        if (player != null && isPrepared && !hasError) {
+            applyQualityMode(mode, player.audioSessionId)
+        } else {
+            _state.value = _state.value.copy(
+                dspSummary = if (mode == AudioQualityMode.ENHANCED) {
+                    "Enhanced • -14.0 LUFS • Clarity EQ & Sub-bass"
+                } else {
+                    "Original Master • Clear Unmuted Output"
                 }
-                enabled = enhanced
-            }
-        } catch (_: Exception) {
+            )
         }
+    }
+
+    private fun applyQualityMode(mode: AudioQualityMode, sessionId: Int) {
+        if (mode == AudioQualityMode.ORIGINAL) {
+            // Release all AudioEffects completely so hardware/HAL output is bit-exact and never muted
+            releaseEffects()
+            _state.value = _state.value.copy(
+                dspSummary = "Original Master • Clear Unmuted Output"
+            )
+            return
+        }
+
+        var attachedAny = false
+        try {
+            releaseEffects()
+            val enhancer = LoudnessEnhancer(sessionId).apply {
+                setTargetGain(380)
+                if (setEnabled(true) != AudioEffect.SUCCESS) {
+                    release()
+                    throw IllegalStateException("LoudnessEnhancer failed to enable")
+                }
+            }
+            loudnessEnhancer = enhancer
+            attachedAny = true
+
+            runCatching {
+                val boost = BassBoost(0, sessionId).apply {
+                    if (strengthSupported) setStrength(240)
+                    if (setEnabled(true) != AudioEffect.SUCCESS) {
+                        release()
+                    } else {
+                        bassBoost = this
+                    }
+                }
+                if (bassBoost !== boost) Unit
+            }
+
+            runCatching {
+                val eq = Equalizer(0, sessionId).apply {
+                    val bands = numberOfBands.toInt()
+                    val minLevel = bandLevelRange[0]
+                    val maxLevel = bandLevelRange[1]
+                    for (band in 0 until bands) {
+                        val centerHz = getCenterFreq(band.toShort()) / 1000
+                        val target = when {
+                            centerHz < 160 -> 220
+                            centerHz in 160..600 -> -60
+                            centerHz in 2500..8000 -> 240
+                            else -> 160
+                        }
+                        setBandLevel(band.toShort(), target.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort())
+                    }
+                    if (setEnabled(true) != AudioEffect.SUCCESS) {
+                        release()
+                    } else {
+                        equalizer = this
+                    }
+                }
+                if (equalizer !== eq) Unit
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Enhanced DSP unsupported on audio HAL, keeping raw unmuted output: ${e.message}")
+            releaseEffects()
+            attachedAny = false
+        }
+
         _state.value = _state.value.copy(
-            dspSummary = if (enhanced) {
+            dspSummary = if (attachedAny) {
                 "Enhanced • -14.0 LUFS • Clarity EQ & Sub-bass"
             } else {
-                "Original Master • Untouched Raw Stream"
+                "Original Master • Clear Unmuted Output"
             }
         )
     }
 
     fun togglePlayPause() {
         if (isPreparing) {
-            // Queue intent without invoking start()/pause() while MediaPlayer is in state PREPARING (4).
             pendingPlayWhenPrepared = !pendingPlayWhenPrepared
             return
         }
@@ -385,6 +495,8 @@ class MelodyAudioEngine(private val context: Context) {
                 player.pause()
                 _state.value = _state.value.copy(isPlaying = false)
             } else {
+                ensureAudioOutputActiveAndFocus()
+                player.setVolume(1.0f, 1.0f)
                 player.start()
                 _state.value = _state.value.copy(isPlaying = true)
             }
@@ -463,6 +575,7 @@ class MelodyAudioEngine(private val context: Context) {
             } catch (_: Exception) {
             }
         }
+        abandonAudioFocus()
     }
 
     fun release() {

@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -40,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -70,13 +75,13 @@ import com.example.data.canOwnerDelete
 import com.example.data.deleteWindowLabel
 import com.example.ui.components.CoverArt
 import com.example.ui.theme.MelodyCanvas
+import com.example.ui.theme.MelodyCoralGlow
+import com.example.ui.theme.MelodyCrimson
+import com.example.ui.theme.MelodyCrimsonDeep
+import com.example.ui.theme.MelodyCrimsonSoft
 import com.example.ui.theme.MelodyDivider
-import com.example.ui.theme.MelodyMagenta
-import com.example.ui.theme.MelodyPurple
-import com.example.ui.theme.MelodyPurpleBright
 import com.example.ui.theme.MelodyRose
 import com.example.ui.theme.MelodySurface
-import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
 import com.example.ui.theme.MelodyTextSecondary
 
@@ -154,24 +159,24 @@ fun ProfileScreen(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFF343666),
-                        0.28f to Color(0xFF171226),
-                        0.55f to MelodyCanvas,
+                        0.0f to Color(0xFFFDEDEF),
+                        0.28f to MelodyCanvas,
                         1.0f to MelodyCanvas,
                     )
                 )
             ),
         contentPadding = PaddingValues(
-            top = 12.dp,
+            top = 8.dp,
             bottom = bottomPadding.calculateBottomPadding() + 28.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        // Spotify-inspired Profile Header with Indigo-Violet Backdrop
+        // Light Alabaster & Rose Profile Header
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -180,20 +185,26 @@ fun ProfileScreen(
                         onClick = onBack,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.10f))
                             .testTag("profile_back_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to Home",
-                            tint = Color.White,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(MelodyCrimson),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back to Home",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
 
                 if (!photoUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -202,21 +213,23 @@ fun ProfileScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(96.dp)
-                            .clip(CircleShape),
+                            .shadow(10.dp, CircleShape)
+                            .clip(CircleShape)
+                            .border(3.dp, MelodySurface, CircleShape),
                     )
                 } else {
                     Box(
                         modifier = Modifier
                             .size(96.dp)
+                            .shadow(10.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(listOf(MelodyPurpleBright, MelodyMagenta))
-                            ),
+                            .background(Brush.linearGradient(listOf(MelodyCrimson, MelodyCoralGlow)))
+                            .border(3.dp, MelodySurface, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = initialChar,
-                            fontSize = 44.sp,
+                            fontSize = 42.sp,
                             fontWeight = FontWeight.Black,
                             color = Color.White,
                         )
@@ -229,7 +242,7 @@ fun ProfileScreen(
                     text = displayName,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MelodyTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -249,7 +262,7 @@ fun ProfileScreen(
                     Text(
                         text = bio,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = MelodyTextSecondary,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -262,10 +275,10 @@ fun ProfileScreen(
                     text = "0 followers  ·  $followedArtistsCount following",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = MelodyTextPrimary,
                 )
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -274,7 +287,9 @@ fun ProfileScreen(
                     Surface(
                         onClick = { showEditDialog = true },
                         shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.14f),
+                        color = MelodySurface,
+                        border = BorderStroke(1.dp, MelodyDivider),
+                        shadowElevation = 3.dp,
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("edit_profile_button"),
@@ -287,14 +302,14 @@ fun ProfileScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = MelodyCrimson,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
                                 text = "Edit",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = MelodyTextPrimary,
                             )
                         }
                     }
@@ -313,7 +328,9 @@ fun ProfileScreen(
                             )
                         },
                         shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.14f),
+                        color = MelodySurface,
+                        border = BorderStroke(1.dp, MelodyDivider),
+                        shadowElevation = 3.dp,
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("share_profile_button"),
@@ -326,14 +343,14 @@ fun ProfileScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Share,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = MelodyCrimson,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
                                 text = "Share",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = MelodyTextPrimary,
                             )
                         }
                     }
@@ -357,7 +374,7 @@ fun ProfileScreen(
                         text = "My playlists",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = MelodyTextPrimary,
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -408,7 +425,7 @@ fun ProfileScreen(
                             text = "Artists on repeat",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = MelodyTextPrimary,
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -435,16 +452,17 @@ fun ProfileScreen(
                                     coverKey = artist.coverKey,
                                     contentDescription = artist.name,
                                     modifier = Modifier
-                                        .size(96.dp)
+                                        .size(94.dp)
+                                        .shadow(6.dp, CircleShape)
                                         .clip(CircleShape),
-                                    cornerRadius = 48.dp,
+                                    cornerRadius = 47.dp,
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 Text(
                                     text = artist.name,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = MelodyTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center,
@@ -469,23 +487,40 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = RoundedCornerShape(18.dp),
+                        ambientColor = Color(0x12000000),
+                        spotColor = Color(0x12000000),
+                    )
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MelodySurface)
+                    .border(0.75.dp, MelodyDivider, RoundedCornerShape(18.dp))
                     .clickable(onClick = onOpenUpdates)
                     .padding(16.dp)
                     .testTag("profile_updates_card"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = null,
-                    tint = if (hasPendingUpdate) MelodyPurpleBright else MelodyTextSecondary,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (hasPendingUpdate) MelodyCrimsonSoft else MelodyCanvas),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = if (hasPendingUpdate) MelodyCrimson else MelodyTextSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (hasPendingUpdate) "New Update Available" else "Updates",
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = MelodyTextPrimary,
                     )
                     Text(
@@ -497,7 +532,8 @@ fun ProfileScreen(
                 Text(
                     text = "Open",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MelodyPurpleBright,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MelodyCrimson,
                 )
             }
         }
@@ -515,18 +551,38 @@ fun ProfileScreen(
 
         if (uploads.isEmpty()) {
             item {
-                Text(
-                    text = "Tracks you publish in Studio appear here. You can delete them within 24 hours.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MelodyTextSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+                Surface(
+                    color = MelodySurface,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    Text(
+                        text = "Tracks you publish in Studio appear here. You can delete them within 24 hours.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MelodyTextSecondary,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
         } else {
             itemsIndexed(uploads, key = { _, t -> t.id }) { index, track ->
                 val canDelete = track.canOwnerDelete(currentUserId)
                 val windowLabel = track.deleteWindowLabel()
-                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(
+                            when {
+                                uploads.size == 1 -> RoundedCornerShape(18.dp)
+                                index == 0 -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                                index == uploads.lastIndex -> RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+                                else -> RoundedCornerShape(0.dp)
+                            }
+                        )
+                        .background(MelodySurface)
+                        .padding(horizontal = 14.dp),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -538,13 +594,14 @@ fun ProfileScreen(
                             coverKey = track.coverKey,
                             contentDescription = track.title,
                             modifier = Modifier.size(50.dp),
-                            cornerRadius = 8.dp,
+                            cornerRadius = 10.dp,
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.title,
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MelodyTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -556,7 +613,7 @@ fun ProfileScreen(
                             )
                         }
                         IconButton(onClick = { onPlayTrack(track) }) {
-                            Icon(Icons.Rounded.PlayArrow, "Play ${track.title}", tint = MelodyPurpleBright)
+                            Icon(Icons.Rounded.PlayArrow, "Play ${track.title}", tint = MelodyCrimson)
                         }
                         if (canDelete) {
                             IconButton(
@@ -583,7 +640,7 @@ fun ProfileScreen(
                     if (index < uploads.lastIndex) {
                         HorizontalDivider(
                             color = MelodyDivider,
-                            thickness = 0.5.dp,
+                            thickness = 0.75.dp,
                             modifier = Modifier.padding(start = 62.dp),
                         )
                     }
@@ -596,15 +653,21 @@ fun ProfileScreen(
             OutlinedButton(
                 onClick = onSignOut,
                 shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, MelodyCrimson.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .height(50.dp)
                     .testTag("profile_sign_out_button"),
             ) {
-                Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = MelodyRose)
+                Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = MelodyCrimson)
                 Spacer(Modifier.width(8.dp))
-                Text("Sign out", color = MelodyRose, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = "Sign out",
+                    color = MelodyCrimson,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }
@@ -612,9 +675,16 @@ fun ProfileScreen(
     if (showEditDialog) {
         var nameInput by remember { mutableStateOf(displayName) }
         var bioInput by remember { mutableStateOf(profile?.bio.orEmpty()) }
+        val lightFieldColors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MelodyCrimson,
+            unfocusedBorderColor = MelodyDivider,
+            focusedLabelColor = MelodyCrimson,
+            focusedTextColor = MelodyTextPrimary,
+            unfocusedTextColor = MelodyTextPrimary,
+        )
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
-            containerColor = MelodySurfaceElevated,
+            containerColor = MelodySurface,
             title = { Text("Edit Profile", color = MelodyTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -623,6 +693,7 @@ fun ProfileScreen(
                         onValueChange = { nameInput = it },
                         label = { Text("Display Name") },
                         singleLine = true,
+                        colors = lightFieldColors,
                         modifier = Modifier.fillMaxWidth().testTag("profile_name_input"),
                     )
                     OutlinedTextField(
@@ -631,6 +702,7 @@ fun ProfileScreen(
                         label = { Text("Bio") },
                         minLines = 2,
                         maxLines = 4,
+                        colors = lightFieldColors,
                         modifier = Modifier.fillMaxWidth().testTag("profile_bio_input"),
                     )
                 }
@@ -645,7 +717,7 @@ fun ProfileScreen(
                     },
                     modifier = Modifier.testTag("confirm_edit_profile"),
                 ) {
-                    Text("Save", color = MelodyPurpleBright)
+                    Text("Save", color = MelodyCrimson, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -660,7 +732,7 @@ fun ProfileScreen(
     if (pending != null) {
         AlertDialog(
             onDismissRequest = { trackPendingDelete = null },
-            containerColor = MelodySurfaceElevated,
+            containerColor = MelodySurface,
             title = { Text("Delete track?", color = MelodyTextPrimary) },
             text = {
                 Text(
@@ -676,7 +748,7 @@ fun ProfileScreen(
                     },
                     modifier = Modifier.testTag("profile_confirm_delete"),
                 ) {
-                    Text("Delete", color = MelodyRose)
+                    Text("Delete", color = MelodyCrimson, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -698,7 +770,13 @@ private fun ProfilePlaylistCard(
     Column(
         modifier = Modifier
             .width(152.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(16.dp),
+                ambientColor = Color(0x14000000),
+                spotColor = Color(0x14000000),
+            )
+            .clip(RoundedCornerShape(16.dp))
             .background(MelodySurface)
             .clickable(onClick = onClick)
             .padding(bottom = 12.dp),
@@ -706,28 +784,28 @@ private fun ProfilePlaylistCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(142.dp)
+                .height(138.dp)
                 .background(
                     if (isCreateCard) {
-                        Brush.linearGradient(listOf(Color(0xFF282046), Color(0xFF151226)))
+                        Brush.linearGradient(listOf(MelodyCrimsonSoft, Color(0xFFFDF2F4)))
                     } else {
-                        Brush.linearGradient(listOf(Color(0xFF1A4F8B), MelodyPurple, MelodyMagenta))
+                        Brush.linearGradient(listOf(MelodyCrimsonDeep, MelodyCrimson, MelodyCoralGlow))
                     }
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
-                    .size(58.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f)),
+                    .background(if (isCreateCard) MelodySurface else Color.White.copy(alpha = 0.22f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (isCreateCard) Icons.Rounded.Add else Icons.Rounded.GraphicEq,
                     contentDescription = title,
-                    tint = Color.White,
-                    modifier = Modifier.size(30.dp),
+                    tint = if (isCreateCard) MelodyCrimson else Color.White,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         }
@@ -736,7 +814,7 @@ private fun ProfilePlaylistCard(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = MelodyTextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp),
