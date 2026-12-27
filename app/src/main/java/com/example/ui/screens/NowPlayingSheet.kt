@@ -95,6 +95,7 @@ import com.example.ui.theme.MelodyCrimson
 import com.example.ui.theme.MelodyCrimsonSoft
 import com.example.ui.theme.MelodyDivider
 import com.example.ui.theme.MelodyOnPrimary
+import com.example.ui.theme.MelodyRose
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
@@ -264,6 +265,26 @@ fun NowPlayingSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (!playback.error.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = playback.error,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MelodyRose,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("now_playing_error_text"),
+                            )
+                        } else if (isYouTubeTrack && !playback.isPlaying && playback.positionMs == 0L) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Connecting audio stream…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MelodyCrimson,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("now_playing_loading_text"),
+                            )
+                        }
                     }
 
                     // 3-Card Artwork Carousel (center hero + peeking side cards)

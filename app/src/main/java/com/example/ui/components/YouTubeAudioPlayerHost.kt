@@ -3,8 +3,12 @@ package com.example.ui.components
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -23,6 +27,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.YOUTUBE_ID_REGEX
 
+private const val YT_TAG = "YouTubePlayerHost"
+
+/**
+ * Valid HTTPS package-based embedder origin sent as HTTP `Referer` so YouTube's
+ * 2025/2026 IFrame security policy accepts playback inside Android WebView (avoids Error 153).
+ */
+private const val MELODY_EMBED_ORIGIN = "https://com.aistudio.melody.vkwzra"
+
 /**
  * Callback interface invoked on the Android main thread by the embedded YouTube IFrame player.
  */
@@ -40,7 +52,7 @@ interface YouTubePlayerCallbacks {
 @Stable
 class YouTubePlayerController {
     private var webView: WebView? = null
-    private var isReady = false
+    private var isPageLoaded = false
     private var pendingVideoId: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -48,8 +60,17 @@ class YouTubePlayerController {
         webView = view
     }
 
+    internal fun markPageLoaded() {
+        isPageLoaded = true
+        val pending = pendingVideoId
+        if (pending != null) {
+            pendingVideoId = null
+            loadVideo(pending)
+        }
+    }
+
     internal fun markReady() {
-        isReady = true
+        isPageLoaded = true
         val pending = pendingVideoId
         if (pending != null) {
             pendingVideoId = null
@@ -61,7 +82,7 @@ class YouTubePlayerController {
         val clean = videoId.trim()
         if (!YOUTUBE_ID_REGEX.matches(clean)) return
         mainHandler.post {
-            if (!isReady || webView == null) {
+            if (!isPageLoaded || webView == null) {
                 pendingVideoId = clean
                 return@post
             }
@@ -91,7 +112,7 @@ class YouTubePlayerController {
     fun destroy() {
         mainHandler.post {
             pendingVideoId = null
-            isReady = false
+            isPageLoaded = false
             webView?.apply {
                 loadUrl("about:blank")
                 stopLoading()
@@ -139,11 +160,12 @@ private class MelodyYouTubeJsBridge(
 
     @JavascriptInterface
     fun onError(code: Int) {
+        Log.w(YT_TAG, "YouTube player reported error code: $code")
         val msg = when (code) {
             2 -> "Invalid YouTube video ID."
             5 -> "HTML5 player error — try another track."
             100 -> "Video not found or removed."
-            101, 150 -> "This video is restricted from embedded playback."
+            101, 150, 153 -> "This video is restricted from embedded playback."
             else -> "YouTube playback error ($code)."
         }
         mainHandler.post {
@@ -156,18 +178,31 @@ private fun buildYouTubeIFrameHtml(): String = """
 <!DOCTYPE html>
 <html>
 <head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <style>
-  html, body, #player { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+  html, body, #player, iframe { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; border: 0; overflow: hidden; }
 </style>
 </head>
 <body>
 <div id="player"></div>
-<script src="https://www.youtube.com/iframe_api"></script>
 <script>
   var player = null;
   var pollTimer = null;
   var queuedVideo = null;
+  var currentVideoId = null;
+  var apiLoaded = false;
+  var originUrl = '$MELODY_EMBED_ORIGIN';
+
+  function ensureAudible() {
+    try {
+      if (player) {
+        if (typeof player.unMute === 'function') player.unMute();
+        if (typeof player.setVolume === 'function') player.setVolume(100);
+      }
+    } catch (e) {}
+  }
 
   function startPolling() {
     if (pollTimer) clearInterval(pollTimer);
@@ -176,37 +211,39 @@ private fun buildYouTubeIFrameHtml(): String = """
         if (player && typeof player.getCurrentTime === 'function') {
           var t = Number(player.getCurrentTime()) || 0;
           var d = Number(player.getDuration()) || 0;
-          if (window.MelodyYT) window.MelodyYT.onTimeUpdate(t, d);
+          var st = typeof player.getPlayerState === 'function' ? player.getPlayerState() : -1;
+          if (window.MelodyYT) {
+            window.MelodyYT.onTimeUpdate(t, d);
+            if (st === 1) window.MelodyYT.onStateChange(1);
+          }
         }
       } catch (e) {}
     }, 350);
   }
 
-  function onYouTubeIframeAPIReady() {
-    player = new YT.Player('player', {
-      width: '100%',
-      height: '100%',
-      host: 'https://www.youtube-nocookie.com',
-      playerVars: {
-        playsinline: 1,
-        controls: 0,
-        modestbranding: 1,
-        rel: 0,
-        iv_load_policy: 3,
-        fs: 0,
-        origin: 'https://www.youtube-nocookie.com'
-      },
+  function buildEmbedUrl(videoId) {
+    return 'https://www.youtube.com/embed/' + encodeURIComponent(videoId)
+      + '?enablejsapi=1&autoplay=1&playsinline=1&controls=1&rel=0&modestbranding=1&iv_load_policy=3&origin='
+      + encodeURIComponent(originUrl);
+  }
+
+  function attachYtPlayer(iframe) {
+    if (!window.YT || !window.YT.Player || !iframe) return;
+    player = new YT.Player(iframe, {
       events: {
         onReady: function() {
+          ensureAudible();
           if (window.MelodyYT) window.MelodyYT.onReady();
           startPolling();
-          if (queuedVideo) {
-            var vid = queuedVideo;
-            queuedVideo = null;
-            player.loadVideoById(vid);
-          }
+          try { player.playVideo(); } catch (e) {}
         },
         onStateChange: function(ev) {
+          if (ev.data === 1 || ev.data === 3) {
+            ensureAudible();
+          } else if (ev.data === 5) {
+            ensureAudible();
+            try { player.playVideo(); } catch (e) {}
+          }
           if (window.MelodyYT) window.MelodyYT.onStateChange(ev.data);
         },
         onError: function(ev) {
@@ -216,16 +253,71 @@ private fun buildYouTubeIFrameHtml(): String = """
     });
   }
 
-  window.melodyYtLoad = function(videoId) {
-    if (!/^[a-zA-Z0-9_\-]{6,20}$/.test(videoId)) return;
-    if (player && typeof player.loadVideoById === 'function') {
-      player.loadVideoById(videoId);
-    } else {
-      queuedVideo = videoId;
+  function mountVideo(videoId) {
+    currentVideoId = videoId;
+    var hostDiv = document.getElementById('player');
+    if (!hostDiv) return;
+
+    var existing = document.getElementById('melody-yt-frame');
+    if (existing && player && typeof player.loadVideoById === 'function') {
+      try {
+        player.loadVideoById({ videoId: videoId, startSeconds: 0 });
+        ensureAudible();
+        player.playVideo();
+        return;
+      } catch (e) {}
+    }
+
+    if (existing && existing.getAttribute('data-vid') === videoId && apiLoaded) {
+      if (!player) attachYtPlayer(existing);
+      return;
+    }
+
+    player = null;
+    hostDiv.innerHTML = '';
+    var iframe = document.createElement('iframe');
+    iframe.id = 'melody-yt-frame';
+    iframe.setAttribute('data-vid', videoId);
+    iframe.width = '100%';
+    iframe.height = '100%';
+    iframe.setAttribute('frameborder', '0');
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share');
+    iframe.setAttribute('allowfullscreen', '1');
+    iframe.src = buildEmbedUrl(videoId);
+    hostDiv.appendChild(iframe);
+
+    if (apiLoaded && window.YT && window.YT.Player) {
+      attachYtPlayer(iframe);
+    }
+  }
+
+  window.onYouTubeIframeAPIReady = function() {
+    apiLoaded = true;
+    var vid = queuedVideo || currentVideoId;
+    queuedVideo = null;
+    if (vid) {
+      var existing = document.getElementById('melody-yt-frame');
+      if (existing && existing.getAttribute('data-vid') === vid && !player) {
+        attachYtPlayer(existing);
+      } else {
+        mountVideo(vid);
+      }
     }
   };
+
+  window.melodyYtLoad = function(videoId) {
+    if (!/^[a-zA-Z0-9_\-]{6,20}$/.test(videoId)) return;
+    if (!apiLoaded) queuedVideo = videoId;
+    mountVideo(videoId);
+  };
   window.melodyYtPlay = function() {
-    if (player && typeof player.playVideo === 'function') player.playVideo();
+    if (player && typeof player.playVideo === 'function') {
+      ensureAudible();
+      player.playVideo();
+    } else if (currentVideoId) {
+      mountVideo(currentVideoId);
+    }
   };
   window.melodyYtPause = function() {
     if (player && typeof player.pauseVideo === 'function') player.pauseVideo();
@@ -234,15 +326,15 @@ private fun buildYouTubeIFrameHtml(): String = """
     if (player && typeof player.seekTo === 'function') player.seekTo(sec, true);
   };
 </script>
+<script src="https://www.youtube.com/iframe_api" async></script>
 </body>
 </html>
 """.trimIndent()
 
 /**
  * Single shared WebView host for audio-focused YouTube IFrame API playback.
- * Placed at the root shell so audio continues seamlessly across tabs and when minimized.
- * Keeps `allowFileAccess = false` and `allowContentAccess = false`, and only allows
- * YouTube HTTPS origins.
+ * Uses a valid package-based HTTPS Referer/origin (`https://com.aistudio.melody.vkwzra`)
+ * and `referrerpolicy="strict-origin-when-cross-origin"` to avoid YouTube Error 153.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -262,7 +354,7 @@ fun YouTubeAudioPlayerHost(
         modifier = if (visible) {
             modifier.background(Color.Black)
         } else {
-            Modifier.size(1.dp)
+            modifier.size(width = 240.dp, height = 135.dp)
         }
     ) {
         AndroidView(
@@ -271,6 +363,8 @@ fun YouTubeAudioPlayerHost(
                 val bridge = MelodyYouTubeJsBridge(controller, callbacks)
                 WebView(ctx).apply {
                     setBackgroundColor(android.graphics.Color.BLACK)
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
@@ -278,8 +372,35 @@ fun YouTubeAudioPlayerHost(
                     settings.allowContentAccess = false
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    webChromeClient = WebChromeClient()
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                            if (consoleMessage != null) {
+                                Log.d(
+                                    YT_TAG,
+                                    "[JS ${consoleMessage.messageLevel()}] ${consoleMessage.message()}",
+                                )
+                            }
+                            return super.onConsoleMessage(consoleMessage)
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            controller.markPageLoaded()
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?,
+                        ) {
+                            super.onReceivedError(view, request, error)
+                            if (request?.isForMainFrame == true) {
+                                Log.w(YT_TAG, "WebView error: ${error?.description}")
+                                callbacks.onError("YouTube player failed to load.")
+                            }
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
                             request: WebResourceRequest?,
@@ -297,8 +418,10 @@ fun YouTubeAudioPlayerHost(
                     }
                     addJavascriptInterface(bridge, "MelodyYT")
                     controller.attach(this)
+                    onResume()
+                    resumeTimers()
                     loadDataWithBaseURL(
-                        "https://www.youtube-nocookie.com",
+                        MELODY_EMBED_ORIGIN,
                         html,
                         "text/html",
                         "utf-8",

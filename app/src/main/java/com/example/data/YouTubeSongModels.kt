@@ -25,7 +25,24 @@ val AMHARIC_SONG_CATEGORIES = listOf(
     "Pop",
 )
 
+val DEFAULT_ETHIOPIAN_PLAYLISTS = listOf(
+    "PLy65qis52RcDM0Jl39060p5p_ZYdtq4ga", // Best Ethiopian Music Collection (Nahom Records)
+    "PLOBXfxVnty-F2zyqvZNtgkAqwup2hkfVY", // Most Watched Ethiopian Musics
+    "PLa7cTcDG0P9MQ8lWQsvNi1E93SUF4Yt5s", // Ethiopian Slow Music Collection
+    "PLSna4b0O06TlYpysONY6_r6Wank2SMCUj", // ethio old music lyrics
+    "PL0i2i6_lGHZ99Rnjpbjsr9eZLQXk6aEEh", // ye bale zefen music collection
+    "PLyULz33jL07Ra7ZXG-ive5RqgVFPlU2HQ", // Ethiopia Holiday Music
+    "PLKgZFhWbdcgwKBlakD_MenSaWv2XAKvh-", // New 90's Ethiopian Cover Music
+)
+
 val DEFAULT_ETHIOPIAN_CHANNELS = listOf(
+    // Verified exact Ethiopian Music channel IDs (channels.list by id = 1 unit each)
+    "UCIWrddtm3mFj24hPRvhxgmA", // Ethiopian Music
+    "UC8iFawEstpy3_FMr-OUZDRQ", // Ethiopian Music official
+    "UCOKsp8tI88-sp1kMX6kunLw", // Music Ethiopia
+    "UCzojQBMzRiEIuZJXM7vYgpQ", // Ethiopian Music VEVO
+    "UCTSWGHOSBbcLzjpZUAQzxrQ", // imajik music
+    // Major Ethiopian & Amharic music labels & channels
     "@HopeMusicEthiopia",
     "@NahomRecordsInc",
     "@MinewShewaTube",
@@ -36,6 +53,11 @@ val DEFAULT_ETHIOPIAN_CHANNELS = listOf(
     "@KanaMusicEthiopia",
     "@BilenMusic",
     "@Yegna",
+    "@ZemaTube",
+    "@YaredMusic",
+    "@AbolTVMusic",
+    "@MulugetaMezmur",
+    "@DerejeMusic",
     "@AddisZema",
     "@EthioGospel",
     "@MezmurTube",
@@ -43,6 +65,10 @@ val DEFAULT_ETHIOPIAN_CHANNELS = listOf(
     "@EthioJazzClub",
     "@AmharicOldies",
 )
+
+/** Combined quota-efficient seed source list (playlists first, then channels). */
+val DEFAULT_ETHIOPIAN_SEED_SOURCES: List<String> =
+    DEFAULT_ETHIOPIAN_PLAYLISTS + DEFAULT_ETHIOPIAN_CHANNELS
 
 /**
  * Firestore `songs/{youtubeId}` document model aligned 1:1 with `firestore.rules`.

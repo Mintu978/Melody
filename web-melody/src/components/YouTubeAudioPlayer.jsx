@@ -16,6 +16,16 @@ export function YouTubeAudioPlayer({ song, onNext, onPrev, onPlayingChange }) {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [showVideo, setShowVideo] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const ensureAudible = (p) => {
+    try {
+      if (typeof p?.unMute === 'function') p.unMute();
+      if (typeof p?.setVolume === 'function') p.setVolume(100);
+    } catch {
+      // Ignore player API timing errors.
+    }
+  };
 
   useEffect(() => {
     if (window.YT?.Player) {
@@ -42,23 +52,45 @@ export function YouTubeAudioPlayer({ song, onNext, onPrev, onPlayingChange }) {
       playerRef.current = new window.YT.Player(containerId, {
         width: '100%',
         height: '100%',
-        host: 'https://www.youtube-nocookie.com',
+        host: 'https://www.youtube.com',
         playerVars: {
+          autoplay: 1,
           playsinline: 1,
           controls: 0,
           modestbranding: 1,
           rel: 0,
+          enablejsapi: 1,
           origin: window.location.origin,
         },
         events: {
-          onReady: () => setReady(true),
+          onReady: (ev) => {
+            ensureAudible(ev.target);
+            setReady(true);
+          },
           onStateChange: (ev) => {
+            if (ev.data === window.YT.PlayerState.PLAYING || ev.data === window.YT.PlayerState.BUFFERING) {
+              ensureAudible(ev.target);
+              setErrorMsg('');
+            } else if (ev.data === window.YT.PlayerState.CUED) {
+              ensureAudible(ev.target);
+              ev.target?.playVideo?.();
+            }
             const playing = ev.data === window.YT.PlayerState.PLAYING;
             setIsPlaying(playing);
             onPlayingChange?.(playing);
             if (ev.data === window.YT.PlayerState.ENDED) {
               onNext?.();
             }
+          },
+          onError: (ev) => {
+            const code = ev?.data;
+            if (code === 101 || code === 150 || code === 153) {
+              setErrorMsg('Embed restricted — try another track');
+            } else {
+              setErrorMsg('Audio unavailable for this video');
+            }
+            setIsPlaying(false);
+            onPlayingChange?.(false);
           },
         },
       });
@@ -74,9 +106,12 @@ export function YouTubeAudioPlayer({ song, onNext, onPrev, onPlayingChange }) {
 
   useEffect(() => {
     if (!ready || !song?.youtubeId || !playerRef.current?.loadVideoById) return;
-    playerRef.current.loadVideoById(song.youtubeId);
+    setErrorMsg('');
     setCurrentTime(0);
     setDuration(0);
+    playerRef.current.loadVideoById({ videoId: song.youtubeId, startSeconds: 0 });
+    ensureAudible(playerRef.current);
+    playerRef.current.playVideo?.();
   }, [ready, song?.youtubeId]);
 
   useEffect(() => {
@@ -93,8 +128,12 @@ export function YouTubeAudioPlayer({ song, onNext, onPrev, onPlayingChange }) {
   const togglePlay = () => {
     const p = playerRef.current;
     if (!p) return;
-    if (isPlaying) p.pauseVideo();
-    else p.playVideo();
+    if (isPlaying) {
+      p.pauseVideo();
+    } else {
+      ensureAudible(p);
+      p.playVideo();
+    }
   };
 
   const handleSeek = (e) => {
@@ -109,7 +148,7 @@ export function YouTubeAudioPlayer({ song, onNext, onPrev, onPlayingChange }) {
         className={
           showVideo && song
             ? 'fixed bottom-24 left-4 z-40 h-36 w-64 overflow-hidden rounded-xl border border-[#2E2E36] bg-black shadow-2xl'
-            : 'pointer-events-none fixed -left-[9999px] h-px w-px overflow-hidden opacity-0'
+            : 'pointer-events-none fixed bottom-0 left-0 z-[-1] h-[112px] w-[200px] overflow-hidden opacity-[0.01]'
         }
       >
         <div id={containerId} className="h-full w-full" />
@@ -125,7 +164,9 @@ export function YouTubeAudioPlayer({ song, onNext, onPrev, onPlayingChange }) {
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-white">{song.title}</p>
-              <p className="truncate text-xs text-[#B3B3C0]">{song.artist}</p>
+              <p className={`truncate text-xs ${errorMsg ? 'text-red-400' : 'text-[#B3B3C0]'}`}>
+                {errorMsg || song.artist}
+              </p>
               <div className="mt-1 flex items-center gap-2">
                 <span className="font-mono text-[10px] text-[#7D7D8C]">{formatTime(currentTime)}</span>
                 <input

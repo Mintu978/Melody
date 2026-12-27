@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -421,13 +422,15 @@ private fun MelodyAuthenticatedShell(
                 val syncedText = nf.format(autoSeederBadge.totalSynced)
                 val targetText = nf.format(autoSeederBadge.targetCount)
                 val label = if (autoSeederBadge.quotaExhaustedToday) {
-                    "Sync paused (quota): $syncedText / $targetText"
+                    "Sync paused: $syncedText / $targetText · Tap to retry"
                 } else {
                     "Syncing library: $syncedText / $targetText"
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = MelodySurfaceElevated.copy(alpha = 0.94f),
+                    onClick = { viewModel.fetchRemainingSongs() },
+                    enabled = autoSeederBadge.quotaExhaustedToday,
                     modifier = Modifier
                         .padding(bottom = 6.dp)
                         .testTag("auto_seeder_status_pill"),
@@ -529,7 +532,15 @@ private fun MelodyAuthenticatedShell(
             }
         }
 
-        // Single shared YouTube IFrame WebView (audio-focused 1.dp by default; expands on Video toggle)
+        // Opaque backdrop hides the audio-only WebView cleanly without using alpha(0) or 1.dp (prevents Chromium throttling)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MelodyCanvas)
+                .zIndex(-1f),
+        )
+
+        // Single shared YouTube IFrame WebView (audio-focused behind opaque canvas by default; jumps to front on Video toggle)
         val ytVideoVisible = showNowPlaying &&
             playback.currentTrack?.isYouTubeTrack() == true &&
             youtubePlayerState.showVideoStage
@@ -544,8 +555,11 @@ private fun MelodyAuthenticatedShell(
                     .fillMaxWidth()
                     .height(190.dp)
                     .clip(RoundedCornerShape(18.dp))
+                    .zIndex(12f)
             } else {
-                Modifier.align(Alignment.TopStart)
+                Modifier
+                    .align(Alignment.TopStart)
+                    .zIndex(-2f)
             },
         )
 

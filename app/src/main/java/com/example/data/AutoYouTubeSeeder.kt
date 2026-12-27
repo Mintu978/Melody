@@ -147,7 +147,6 @@ class AutoYouTubeSeeder(
         val remoteIdx = remote?.getLong("currentChannelIndex")?.toInt()
         val remoteToken = remote?.getString("nextPageToken")?.takeIf { it.isNotBlank() }
         val remoteTotal = remote?.getLong("totalSynced")?.toInt() ?: 0
-        val remoteDone = remote?.getBoolean("completed") ?: false
         val remoteQuotaDate = remote?.getString("quotaExhaustedDate")?.takeIf { it.isNotBlank() }
         val playlistCache = mutableMapOf<String, String>()
         val cacheMap = remote?.get("uploadsPlaylistCache") as? Map<*, *>
@@ -157,10 +156,17 @@ class AutoYouTubeSeeder(
             }
         }
 
-        val bestTotal = maxOf(countFromServer, remoteTotal, local.totalSynced)
-        val channelIdx = maxOf(remoteIdx ?: 0, local.currentChannelIndex)
+        val exhaustedSources = mutableSetOf<String>()
+        val remoteExhausted = remote?.get("exhaustedSources") as? List<*>
+        remoteExhausted?.forEach { item ->
+            if (item is String && item.isNotBlank()) exhaustedSources.add(item)
+        }
+
+        val bestTotal = if (countFromServer > 0) countFromServer else maxOf(remoteTotal, local.totalSynced)
+        val channelIdx = if (remoteIdx != null && remoteIdx >= local.currentChannelIndex) remoteIdx else local.currentChannelIndex
         val pageToken = if (remoteIdx != null && remoteIdx >= local.currentChannelIndex) remoteToken else local.nextPageToken
-        val completed = remoteDone || local.completed || bestTotal >= DEFAULT_YOUTUBE_TARGET_COUNT
+        // Never stay permanently stuck on completed=true if Firestore still has fewer than targetCount songs
+        val completed = bestTotal >= DEFAULT_YOUTUBE_TARGET_COUNT
         val quotaDate = remoteQuotaDate ?: local.quotaExhaustedDate
 
         return TupleCheckpoint(
@@ -170,6 +176,7 @@ class AutoYouTubeSeeder(
             completed = completed,
             quotaExhaustedDate = quotaDate,
             uploadsCache = playlistCache,
+            exhaustedSources = exhaustedSources,
         )
     }
 
@@ -197,6 +204,7 @@ class AutoYouTubeSeeder(
             "quotaExhaustedDate" to checkpoint.quotaExhaustedDate?.take(32),
             "currentChannel" to currentChannel.take(160),
             "uploadsPlaylistCache" to checkpoint.uploadsCache,
+            "exhaustedSources" to checkpoint.exhaustedSources.take(200),
             "updatedAt" to FieldValue.serverTimestamp(),
         )
         runCatching {
@@ -240,8 +248,9 @@ class AutoYouTubeSeeder(
     suspend fun runIfNeeded(
         apiKey: String,
         isAdminUser: Boolean,
-        channels: List<String> = DEFAULT_ETHIOPIAN_CHANNELS,
+        channels: List<String> = DEFAULT_ETHIOPIAN_SEED_SOURCES,
         targetCount: Int = DEFAULT_YOUTUBE_TARGET_COUNT,
+        forceResetQuotaFlag: Boolean = false,
         onBadgeUpdate: (AutoSeederBadgeState) -> Unit,
         onBatchCommitted: () -> Unit,
     ) = withContext(Dispatchers.IO) {
@@ -263,7 +272,7 @@ class AutoYouTubeSeeder(
                 return@withContext
             }
 
-            if (checkpoint.quotaExhaustedDate == todayUtc()) {
+            if (!forceResetQuotaFlag && checkpoint.quotaExhaustedDate == todayUtc()) {
                 onBadgeUpdate(
                     AutoSeederBadgeState(
                         isVisible = true,
@@ -282,12 +291,21 @@ class AutoYouTubeSeeder(
                 return@withContext
             }
 
+            val exhaustedSources = checkpoint.exhaustedSources.toMutableSet()
+            // Find the first unexhausted source — ensures newly added playlists/channel IDs are fetched
             var currentIdx = checkpoint.channelIndex.coerceIn(0, channels.size)
             var nextPageToken = checkpoint.nextPageToken
+            if (currentIdx >= channels.size || channels.getOrNull(currentIdx) in exhaustedSources) {
+                val firstRemaining = channels.indexOfFirst { it !in exhaustedSources }
+                if (firstRemaining >= 0) {
+                    currentIdx = firstRemaining
+                    nextPageToken = null
+                }
+            }
             var totalSynced = checkpoint.totalSynced
             val uploadsCache = checkpoint.uploadsCache.toMutableMap()
             val pendingBatch = ArrayList<Map<String, Any>>(FIRESTORE_BATCH_LIMIT)
-            val seenIds = HashSet<String>(1024)
+            val seenIds = HashSet<String>(2048)
 
             onBadgeUpdate(
                 AutoSeederBadgeState(
@@ -299,10 +317,17 @@ class AutoYouTubeSeeder(
                 )
             )
 
+            suspend fun refreshServerCountFallback(added: Int): Int {
+                val serverCount = runCatching {
+                    db.collection("songs").count().get(AggregateSource.SERVER).await().count.toInt()
+                }.getOrNull()
+                return if (serverCount != null && serverCount > 0) serverCount else (totalSynced + added)
+            }
+
             suspend fun flushPending(channelLabel: String, completedFlag: Boolean, quotaDate: String?): Boolean {
                 if (pendingBatch.isEmpty()) {
                     saveCheckpoint(
-                        TupleCheckpoint(currentIdx, nextPageToken, totalSynced, completedFlag, quotaDate, uploadsCache),
+                        TupleCheckpoint(currentIdx, nextPageToken, totalSynced, completedFlag, quotaDate, uploadsCache, exhaustedSources),
                         currentChannel = channelLabel,
                         canWriteRemote = true,
                     )
@@ -318,20 +343,21 @@ class AutoYouTubeSeeder(
                         batch.set(songsCol.document(id), doc, SetOptions.merge())
                     }
                     batch.commit().await()
-                    totalSynced += chunk.size
+                    totalSynced = refreshServerCountFallback(chunk.size)
+                    val reachedGoal = completedFlag || totalSynced >= targetCount
                     saveCheckpoint(
-                        TupleCheckpoint(currentIdx, nextPageToken, totalSynced, completedFlag, quotaDate, uploadsCache),
+                        TupleCheckpoint(currentIdx, nextPageToken, totalSynced, reachedGoal, quotaDate, uploadsCache, exhaustedSources),
                         currentChannel = channelLabel,
                         canWriteRemote = true,
                     )
                     onBadgeUpdate(
                         AutoSeederBadgeState(
-                            isVisible = !completedFlag && totalSynced < targetCount,
-                            isSyncing = !completedFlag && quotaDate == null && totalSynced < targetCount,
+                            isVisible = !reachedGoal,
+                            isSyncing = !reachedGoal && quotaDate == null,
                             totalSynced = totalSynced,
                             targetCount = targetCount,
                             currentChannel = channelLabel,
-                            completed = completedFlag || totalSynced >= targetCount,
+                            completed = reachedGoal,
                             quotaExhaustedToday = quotaDate != null,
                         )
                     )
@@ -346,17 +372,27 @@ class AutoYouTubeSeeder(
             }
 
             while (currentIdx < channels.size && totalSynced + pendingBatch.size < targetCount && !cancelled.get()) {
-                val handle = channels[currentIdx]
-                val cachedPlaylist = uploadsCache[handle]
+                val source = channels[currentIdx]
+                if (source in exhaustedSources) {
+                    currentIdx += 1
+                    nextPageToken = null
+                    continue
+                }
+                val isDirectPlaylist = source.startsWith("PL") && source.length >= 16
+                val cachedPlaylist = uploadsCache[source]
                 val playlistId: String
                 val channelTitle: String
 
-                if (!cachedPlaylist.isNullOrBlank()) {
+                if (isDirectPlaylist) {
+                    playlistId = source
+                    channelTitle = "Ethiopian Playlist"
+                } else if (!cachedPlaylist.isNullOrBlank()) {
                     playlistId = cachedPlaylist
-                    channelTitle = handle
+                    channelTitle = source
                 } else {
-                    val resolved = resolveUploadsPlaylistId(handle, cleanKey)
+                    val resolved = resolveUploadsPlaylistId(source, cleanKey)
                     if (resolved == null) {
+                        exhaustedSources.add(source)
                         currentIdx += 1
                         nextPageToken = null
                         delay(150L)
@@ -364,7 +400,7 @@ class AutoYouTubeSeeder(
                     }
                     playlistId = resolved.first
                     channelTitle = resolved.second
-                    uploadsCache[handle] = playlistId
+                    uploadsCache[source] = playlistId
                 }
 
                 onBadgeUpdate(
@@ -387,7 +423,10 @@ class AutoYouTubeSeeder(
                     )
                     if (!nextPageToken.isNullOrBlank()) params["pageToken"] = nextPageToken
 
-                    val (code, json) = runCatching { httpGetJson("/playlistItems", params) }.getOrNull() ?: break
+                    val (code, json) = runCatching { httpGetJson("/playlistItems", params) }.getOrNull() ?: run {
+                        flushPending(channelTitle, completedFlag = false, quotaDate = null)
+                        return@withContext
+                    }
                     if (isQuotaExceeded(code, json)) {
                         val today = todayUtc()
                         flushPending(channelTitle, completedFlag = false, quotaDate = today)
@@ -450,28 +489,31 @@ class AutoYouTubeSeeder(
                     if (newToken == null) reachedChannelEnd = true
 
                     if (pendingBatch.size >= FIRESTORE_BATCH_LIMIT || reachedChannelEnd || totalSynced + pendingBatch.size >= targetCount) {
-                        val nextIdx = if (reachedChannelEnd) currentIdx + 1 else currentIdx
-                        val nextTok = if (reachedChannelEnd) null else nextPageToken
-                        currentIdx = nextIdx
-                        nextPageToken = nextTok
+                        if (reachedChannelEnd) {
+                            exhaustedSources.add(source)
+                            currentIdx += 1
+                            nextPageToken = null
+                        }
+                        val allSourcesExhausted = channels.all { it in exhaustedSources }
                         val ok = flushPending(
                             channelLabel = channelTitle,
-                            completedFlag = (totalSynced + pendingBatch.size >= targetCount) || (currentIdx >= channels.size),
+                            completedFlag = (totalSynced + pendingBatch.size >= targetCount) || allSourcesExhausted,
                             quotaDate = null,
                         )
                         if (!ok) return@withContext
                     }
 
-                    delay(220L)
+                    delay(180L)
                 }
 
-                if (reachedChannelEnd && currentIdx < channels.size && nextPageToken != null) {
+                if (reachedChannelEnd && source !in exhaustedSources) {
+                    exhaustedSources.add(source)
                     currentIdx += 1
                     nextPageToken = null
                 }
             }
 
-            val done = totalSynced >= targetCount || currentIdx >= channels.size
+            val done = totalSynced >= targetCount || channels.all { it in exhaustedSources }
             if (pendingBatch.isNotEmpty() || done) {
                 flushPending(
                     channelLabel = if (done) "Complete" else channels.getOrNull(currentIdx).orEmpty(),
@@ -506,5 +548,6 @@ class AutoYouTubeSeeder(
         val completed: Boolean,
         val quotaExhaustedDate: String?,
         val uploadsCache: MutableMap<String, String>,
+        val exhaustedSources: MutableSet<String> = mutableSetOf(),
     )
 }

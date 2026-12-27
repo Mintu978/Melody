@@ -15,7 +15,24 @@ const YT_API_BASE = 'https://www.googleapis.com/youtube/v3';
 const LOCAL_STORAGE_KEY = 'melody_auto_seeder_state_v1';
 const YOUTUBE_ID_REGEX = /^[a-zA-Z0-9_-]{6,20}$/;
 
+export const ETHIOPIAN_PLAYLISTS = [
+  'PLy65qis52RcDM0Jl39060p5p_ZYdtq4ga', // Best Ethiopian Music Collection (Nahom Records)
+  'PLOBXfxVnty-F2zyqvZNtgkAqwup2hkfVY', // Most Watched Ethiopian Musics
+  'PLa7cTcDG0P9MQ8lWQsvNi1E93SUF4Yt5s', // Ethiopian Slow Music Collection
+  'PLSna4b0O06TlYpysONY6_r6Wank2SMCUj', // ethio old music lyrics
+  'PL0i2i6_lGHZ99Rnjpbjsr9eZLQXk6aEEh', // ye bale zefen music collection
+  'PLyULz33jL07Ra7ZXG-ive5RqgVFPlU2HQ', // Ethiopia Holiday Music
+  'PLKgZFhWbdcgwKBlakD_MenSaWv2XAKvh-', // New 90's Ethiopian Cover Music
+];
+
 export const ETHIOPIAN_CHANNELS = [
+  // Verified exact Ethiopian Music channel IDs (channels.list by id = 1 unit each)
+  'UCIWrddtm3mFj24hPRvhxgmA', // Ethiopian Music
+  'UC8iFawEstpy3_FMr-OUZDRQ', // Ethiopian Music official
+  'UCOKsp8tI88-sp1kMX6kunLw', // Music Ethiopia
+  'UCzojQBMzRiEIuZJXM7vYgpQ', // Ethiopian Music VEVO
+  'UCTSWGHOSBbcLzjpZUAQzxrQ', // imajik music
+  // Major Ethiopian & Amharic music labels & channels
   '@HopeMusicEthiopia',
   '@NahomRecordsInc',
   '@MinewShewaTube',
@@ -26,6 +43,11 @@ export const ETHIOPIAN_CHANNELS = [
   '@KanaMusicEthiopia',
   '@BilenMusic',
   '@Yegna',
+  '@ZemaTube',
+  '@YaredMusic',
+  '@AbolTVMusic',
+  '@MulugetaMezmur',
+  '@DerejeMusic',
   '@AddisZema',
   '@EthioGospel',
   '@MezmurTube',
@@ -33,6 +55,8 @@ export const ETHIOPIAN_CHANNELS = [
   '@EthioJazzClub',
   '@AmharicOldies',
 ];
+
+export const ETHIOPIAN_SEED_SOURCES = [...ETHIOPIAN_PLAYLISTS, ...ETHIOPIAN_CHANNELS];
 
 let activeRun = false;
 
@@ -131,12 +155,13 @@ async function ytGet(endpoint, params) {
 }
 
 async function resolveUploadsPlaylistId(handle, apiKey) {
+  const clean = String(handle || '').trim();
   const attempts =
-    handle.startsWith('UC') && handle.length >= 20
-      ? [{ part: 'contentDetails,snippet', id: handle, key: apiKey }]
+    clean.startsWith('UC') && clean.length >= 20
+      ? [{ part: 'contentDetails,snippet', id: clean, key: apiKey }]
       : [
-          { part: 'contentDetails,snippet', forHandle: handle.startsWith('@') ? handle : `@${handle}`, key: apiKey },
-          { part: 'contentDetails,snippet', forUsername: handle.replace(/^@/, ''), key: apiKey },
+          { part: 'contentDetails,snippet', forHandle: clean.startsWith('@') ? clean : `@${clean}`, key: apiKey },
+          { part: 'contentDetails,snippet', forUsername: clean.replace(/^@/, ''), key: apiKey },
         ];
 
   for (const params of attempts) {
@@ -151,17 +176,26 @@ async function resolveUploadsPlaylistId(handle, apiKey) {
       return {
         quotaExceeded: false,
         uploadsPlaylistId,
-        channelTitle: decodeHtml(item?.snippet?.title || handle),
+        channelTitle: decodeHtml(item?.snippet?.title || clean),
       };
     }
   }
-  return { quotaExceeded: false, uploadsPlaylistId: null, channelTitle: handle };
+  return { quotaExceeded: false, uploadsPlaylistId: null, channelTitle: clean };
+}
+
+async function fetchServerSongCount() {
+  if (!db) return null;
+  try {
+    const countSnap = await getCountFromServer(collection(db, 'songs'));
+    return countSnap.data().count ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function loadCheckpoint() {
   const local = readLocalCheckpoint() || {};
   let remote = {};
-  let remoteCount = 0;
 
   if (db) {
     try {
@@ -170,20 +204,25 @@ async function loadCheckpoint() {
     } catch {
       // Public read fallback to localStorage if rules/offline prevent reading.
     }
-    try {
-      const countSnap = await getCountFromServer(collection(db, 'songs'));
-      remoteCount = countSnap.data().count || 0;
-    } catch {
-      // Count aggregate fallback if unavailable.
-    }
   }
 
+  const remoteCount = await fetchServerSongCount();
   const remoteIdx = Number.isInteger(remote.currentChannelIndex) ? remote.currentChannelIndex : -1;
   const localIdx = Number.isInteger(local.currentChannelIndex) ? local.currentChannelIndex : 0;
   const useRemoteCursor = remoteIdx >= localIdx;
 
-  const totalSynced = Math.max(remoteCount, remote.totalSynced || 0, local.totalSynced || 0);
-  const completed = Boolean(remote.completed || local.completed || totalSynced >= TARGET_SONG_COUNT);
+  const exhaustedSet = new Set([
+    ...(Array.isArray(local.exhaustedSources) ? local.exhaustedSources : []),
+    ...(Array.isArray(remote.exhaustedSources) ? remote.exhaustedSources : []),
+  ]);
+
+  // Trust Firestore aggregate count when available so inflated client counters cannot block seeding.
+  const totalSynced =
+    remoteCount !== null && remoteCount > 0
+      ? remoteCount
+      : Math.max(remote.totalSynced || 0, local.totalSynced || 0);
+  // Never stay stuck on stale completed=true if Firestore still has fewer than TARGET_SONG_COUNT songs.
+  const completed = totalSynced >= TARGET_SONG_COUNT;
 
   return {
     currentChannelIndex: useRemoteCursor ? remoteIdx : localIdx,
@@ -195,19 +234,21 @@ async function loadCheckpoint() {
       ...(local.uploadsPlaylistCache || {}),
       ...(remote.uploadsPlaylistCache || {}),
     },
+    exhaustedSources: [...exhaustedSet],
   };
 }
 
 async function saveCheckpoint(state, currentChannel = '') {
   const clean = {
-    currentChannelIndex: Math.max(0, state.currentChannelIndex || 0),
-    nextPageToken: state.nextPageToken || null,
-    totalSynced: Math.max(0, state.totalSynced || 0),
+    currentChannelIndex: Math.max(0, Math.min(500, state.currentChannelIndex || 0)),
+    nextPageToken: state.nextPageToken ? String(state.nextPageToken).slice(0, 500) : null,
+    totalSynced: Math.max(0, Math.min(100000, state.totalSynced || 0)),
     targetCount: TARGET_SONG_COUNT,
     completed: Boolean(state.completed),
-    quotaExhaustedDate: state.quotaExhaustedDate || null,
-    currentChannel: currentChannel.slice(0, 160),
+    quotaExhaustedDate: state.quotaExhaustedDate ? String(state.quotaExhaustedDate).slice(0, 32) : null,
+    currentChannel: String(currentChannel || '').slice(0, 160),
     uploadsPlaylistCache: state.uploadsPlaylistCache || {},
+    exhaustedSources: Array.isArray(state.exhaustedSources) ? state.exhaustedSources.slice(0, 200) : [],
   };
 
   writeLocalCheckpoint(clean);
@@ -233,7 +274,7 @@ function sleep(ms) {
  * Starts automatically inside App.jsx useEffect without requiring any button click.
  * Uses ONLY channels.list (1 unit) and playlistItems.list (1 unit / 50 videos) — NEVER search.list.
  */
-export async function runAutoSeeder({ onProgress, onBatchSaved, signal } = {}) {
+export async function runAutoSeeder({ onProgress, onBatchSaved, signal, forceResetQuota = false } = {}) {
   const emit = (patch) => {
     if (typeof onProgress === 'function') onProgress(patch);
   };
@@ -255,6 +296,7 @@ export async function runAutoSeeder({ onProgress, onBatchSaved, signal } = {}) {
 
   try {
     const state = await loadCheckpoint();
+    const exhaustedSet = new Set(state.exhaustedSources || []);
 
     if (state.completed || state.totalSynced >= TARGET_SONG_COUNT) {
       emit({
@@ -267,7 +309,7 @@ export async function runAutoSeeder({ onProgress, onBatchSaved, signal } = {}) {
       return;
     }
 
-    if (state.quotaExhaustedDate === todayUtc()) {
+    if (!forceResetQuota && state.quotaExhaustedDate === todayUtc()) {
       emit({
         visible: true,
         running: false,
@@ -277,6 +319,17 @@ export async function runAutoSeeder({ onProgress, onBatchSaved, signal } = {}) {
         targetCount: TARGET_SONG_COUNT,
       });
       return;
+    }
+
+    // Ensure newly added playlists/channel IDs are always picked up even if an older run finished the old list.
+    state.currentChannelIndex = Math.max(0, Math.min(state.currentChannelIndex, ETHIOPIAN_SEED_SOURCES.length));
+    const currentSource = ETHIOPIAN_SEED_SOURCES[state.currentChannelIndex];
+    if (!currentSource || exhaustedSet.has(currentSource)) {
+      const firstRemaining = ETHIOPIAN_SEED_SOURCES.findIndex((s) => !exhaustedSet.has(s));
+      if (firstRemaining >= 0) {
+        state.currentChannelIndex = firstRemaining;
+        state.nextPageToken = null;
+      }
     }
 
     const seenIds = new Set();
@@ -294,10 +347,13 @@ export async function runAutoSeeder({ onProgress, onBatchSaved, signal } = {}) {
         }
 
         await batch.commit();
-        state.totalSynced += chunk.length;
+        const serverCount = await fetchServerSongCount();
+        state.totalSynced =
+          serverCount !== null && serverCount > 0 ? serverCount : state.totalSynced + chunk.length;
         if (typeof onBatchSaved === 'function') onBatchSaved();
       }
 
+      state.exhaustedSources = [...exhaustedSet];
       state.completed = Boolean(completedFlag || state.totalSynced >= TARGET_SONG_COUNT);
       state.quotaExhaustedDate = quotaDate || null;
       await saveCheckpoint(state, channelName);
@@ -320,34 +376,43 @@ export async function runAutoSeeder({ onProgress, onBatchSaved, signal } = {}) {
       quotaPaused: false,
       totalSynced: state.totalSynced,
       targetCount: TARGET_SONG_COUNT,
-      currentChannel: ETHIOPIAN_CHANNELS[state.currentChannelIndex] || '',
+      currentChannel: ETHIOPIAN_SEED_SOURCES[state.currentChannelIndex] || '',
     });
 
     while (
-      state.currentChannelIndex < ETHIOPIAN_CHANNELS.length &&
+      state.currentChannelIndex < ETHIOPIAN_SEED_SOURCES.length &&
       state.totalSynced + batchBuffer.length < TARGET_SONG_COUNT &&
       !signal?.aborted
     ) {
-      const handle = ETHIOPIAN_CHANNELS[state.currentChannelIndex];
-      let playlistId = state.uploadsPlaylistCache[handle];
-      let channelTitle = handle;
+      const source = ETHIOPIAN_SEED_SOURCES[state.currentChannelIndex];
+      if (exhaustedSet.has(source)) {
+        state.currentChannelIndex += 1;
+        state.nextPageToken = null;
+        continue;
+      }
+
+      const isDirectPlaylist = source.startsWith('PL') && source.length >= 16;
+      let playlistId = isDirectPlaylist ? source : state.uploadsPlaylistCache[source];
+      let channelTitle = isDirectPlaylist ? 'Ethiopian Playlist' : source;
 
       if (!playlistId) {
-        const resolved = await resolveUploadsPlaylistId(handle, youtubeApiKey);
+        const resolved = await resolveUploadsPlaylistId(source, youtubeApiKey);
         if (resolved.quotaExceeded) {
-          await commitBuffer(handle, false, todayUtc());
+          await commitBuffer(source, false, todayUtc());
           return;
         }
         if (!resolved.uploadsPlaylistId) {
+          exhaustedSet.add(source);
           state.currentChannelIndex += 1;
           state.nextPageToken = null;
-          await saveCheckpoint(state, handle);
+          state.exhaustedSources = [...exhaustedSet];
+          await saveCheckpoint(state, source);
           await sleep(150);
           continue;
         }
         playlistId = resolved.uploadsPlaylistId;
         channelTitle = resolved.channelTitle;
-        state.uploadsPlaylistCache[handle] = playlistId;
+        state.uploadsPlaylistCache[source] = playlistId;
       }
 
       let channelDone = false;
@@ -417,15 +482,19 @@ export async function runAutoSeeder({ onProgress, onBatchSaved, signal } = {}) {
           state.nextPageToken = nextToken;
         } else {
           state.nextPageToken = null;
-          state.currentChannelIndex += 1;
           channelDone = true;
         }
 
-        const reachedTarget = state.totalSynced + batchBuffer.length >= TARGET_SONG_COUNT;
-        const reachedAllChannels = state.currentChannelIndex >= ETHIOPIAN_CHANNELS.length;
+        if (channelDone) {
+          exhaustedSet.add(source);
+          state.currentChannelIndex += 1;
+        }
 
-        if (batchBuffer.length >= BATCH_LIMIT || channelDone || reachedTarget || reachedAllChannels) {
-          await commitBuffer(channelTitle, reachedTarget || reachedAllChannels, null);
+        const reachedTarget = state.totalSynced + batchBuffer.length >= TARGET_SONG_COUNT;
+        const allSourcesExhausted = ETHIOPIAN_SEED_SOURCES.every((s) => exhaustedSet.has(s));
+
+        if (batchBuffer.length >= BATCH_LIMIT || channelDone || reachedTarget || allSourcesExhausted) {
+          await commitBuffer(channelTitle, reachedTarget || allSourcesExhausted, null);
         } else {
           emit({
             visible: true,
@@ -440,12 +509,18 @@ export async function runAutoSeeder({ onProgress, onBatchSaved, signal } = {}) {
 
         await sleep(220);
       }
+
+      if (channelDone && !exhaustedSet.has(source)) {
+        exhaustedSet.add(source);
+        state.currentChannelIndex += 1;
+        state.nextPageToken = null;
+      }
     }
 
     if (!signal?.aborted) {
       const done =
         state.totalSynced + batchBuffer.length >= TARGET_SONG_COUNT ||
-        state.currentChannelIndex >= ETHIOPIAN_CHANNELS.length;
+        ETHIOPIAN_SEED_SOURCES.every((s) => exhaustedSet.has(s));
       await commitBuffer(done ? 'Complete' : '', done, null);
     }
   } catch (err) {

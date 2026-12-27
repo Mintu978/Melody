@@ -16,7 +16,7 @@ import com.example.data.AudioQualityMode
 import com.example.data.AutoLyricsResolver
 import com.example.data.AutoSeederBadgeState
 import com.example.data.CURRENT_COMMIT_SHA
-import com.example.data.DEFAULT_ETHIOPIAN_CHANNELS
+import com.example.data.DEFAULT_ETHIOPIAN_SEED_SOURCES
 import com.example.data.DEFAULT_YOUTUBE_TARGET_COUNT
 import com.example.data.DataUiState
 import com.example.data.FIRESTORE_SONG_PAGE_SIZE
@@ -119,6 +119,9 @@ class MelodyViewModel(
         }
 
         override fun onStateChange(isPlaying: Boolean, isEnded: Boolean, isBuffering: Boolean) {
+            if (isPlaying) {
+                ytWatchdogJob?.cancel()
+            }
             _youtubePlayerState.value = _youtubePlayerState.value.copy(
                 isPlaying = isPlaying,
                 error = null,
@@ -130,6 +133,9 @@ class MelodyViewModel(
 
         override fun onTimeUpdate(positionMs: Long, durationMs: Long) {
             if (_activeYouTubeTrack.value == null) return
+            if (positionMs > 0L) {
+                ytWatchdogJob?.cancel()
+            }
             val existing = _youtubePlayerState.value
             val resolvedDur = if (durationMs > 0L) durationMs else existing.durationMs
             _youtubePlayerState.value = existing.copy(
@@ -139,8 +145,84 @@ class MelodyViewModel(
         }
 
         override fun onError(message: String) {
-            _youtubePlayerState.value = _youtubePlayerState.value.copy(isPlaying = false, error = message)
+            ytWatchdogJob?.cancel()
+            val ytTrack = _activeYouTubeTrack.value
+            if (ytTrack != null && ytFallbackTriedIds.add(ytTrack.id)) {
+                viewModelScope.launch {
+                    val altUrl = runCatching {
+                        openCatalogService.findPlayableStreamFor(ytTrack.title, ytTrack.artist)
+                    }.getOrNull()
+                    if (!altUrl.isNullOrBlank() && _activeYouTubeTrack.value?.id == ytTrack.id) {
+                        youtubePlayerController.pause()
+                        _activeYouTubeTrack.value = null
+                        _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                            isPlaying = false,
+                            showVideoStage = false,
+                            error = null,
+                        )
+                        val directTrack = ytTrack.copy(
+                            streamUrl = altUrl,
+                            localAudioPath = altUrl.take(500),
+                            sourceName = "Direct Audio",
+                        )
+                        _enrichedTracks.value = _enrichedTracks.value + (ytTrack.id to directTrack)
+                        audioEngine.playTrack(directTrack)
+                        _statusBanner.value = "Playing direct audio stream"
+                        return@launch
+                    }
+                    if (_activeYouTubeTrack.value?.id == ytTrack.id) {
+                        _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                            isPlaying = false,
+                            error = "$message Tap Video to play manually.",
+                        )
+                        _statusBanner.value = message
+                    }
+                }
+                return
+            }
+            _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                isPlaying = false,
+                error = "$message Tap Video to play manually.",
+            )
             _statusBanner.value = message
+        }
+    }
+
+    private val ytFallbackTriedIds = mutableSetOf<String>()
+    private var ytWatchdogJob: Job? = null
+
+    private fun startYouTubeWatchdog(track: Track) {
+        ytWatchdogJob?.cancel()
+        ytWatchdogJob = viewModelScope.launch {
+            delay(7_000L)
+            val active = _activeYouTubeTrack.value
+            val ytState = _youtubePlayerState.value
+            if (active?.id == track.id && !ytState.isPlaying && ytState.positionMs == 0L && ytState.error == null) {
+                val altUrl = runCatching {
+                    openCatalogService.findPlayableStreamFor(track.title, track.artist)
+                }.getOrNull()
+                if (!altUrl.isNullOrBlank() && _activeYouTubeTrack.value?.id == track.id) {
+                    youtubePlayerController.pause()
+                    _activeYouTubeTrack.value = null
+                    _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                        isPlaying = false,
+                        showVideoStage = false,
+                        error = null,
+                    )
+                    val directTrack = track.copy(
+                        streamUrl = altUrl,
+                        localAudioPath = altUrl.take(500),
+                        sourceName = "Direct Audio",
+                    )
+                    _enrichedTracks.value = _enrichedTracks.value + (track.id to directTrack)
+                    audioEngine.playTrack(directTrack)
+                    _statusBanner.value = "Switched to direct audio stream"
+                } else if (_activeYouTubeTrack.value?.id == track.id && !_youtubePlayerState.value.isPlaying) {
+                    _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                        error = "Audio didn't start — tap Video above to play directly.",
+                    )
+                }
+            }
         }
     }
 
@@ -529,7 +611,7 @@ class MelodyViewModel(
             .split(",", "\n")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-        val channels = (DEFAULT_ETHIOPIAN_CHANNELS + extraList).distinct()
+        val channels = (DEFAULT_ETHIOPIAN_SEED_SOURCES + extraList).distinct()
 
         importJob = viewModelScope.launch {
             youtubeImporter.syncChannelsToFirestore(
@@ -699,19 +781,19 @@ class MelodyViewModel(
                     _statusBanner.value = "Invalid YouTube video ID."
                     return@launch
                 }
-                // Pause native engine and route smoothly to YouTube IFrame API player
-                if (audioEngine.state.value.isPlaying) {
-                    audioEngine.togglePlayPause()
-                }
+                // Pause native engine, unmute STREAM_MUSIC & request audio focus, then load YouTube
+                audioEngine.pause()
+                audioEngine.ensureAudioOutputActiveAndFocus()
                 _activeYouTubeTrack.value = effectiveTrack
                 _youtubePlayerState.value = _youtubePlayerState.value.copy(
                     activeVideoId = videoId,
-                    isPlaying = true,
+                    isPlaying = false,
                     positionMs = 0L,
                     durationMs = effectiveTrack.durationMs,
                     error = null,
                 )
                 youtubePlayerController.loadVideo(videoId)
+                startYouTubeWatchdog(effectiveTrack)
                 ensureSyncedLyricsFor(effectiveTrack)
                 repository.recordListeningHistory(effectiveTrack)
                 observeCommentsFor(effectiveTrack)
@@ -719,6 +801,7 @@ class MelodyViewModel(
             }
 
             // Native audio playback path: pause any active YouTube stream first
+            ytWatchdogJob?.cancel()
             if (_activeYouTubeTrack.value != null) {
                 youtubePlayerController.pause()
                 _activeYouTubeTrack.value = null
@@ -743,6 +826,28 @@ class MelodyViewModel(
                         localAudioPath = resolvedUrl.take(500),
                     )
                     _enrichedTracks.value = _enrichedTracks.value + (effectiveTrack.id to effectiveTrack)
+                } else {
+                    val feedVid = effectiveTrack.id.removePrefix("yt_")
+                    if (feedVid.isNotBlank() && feedVid != effectiveTrack.id && feedVid !in ytFallbackTriedIds) {
+                        val ytTrack = effectiveTrack.copy(streamUrl = "yt://$feedVid")
+                        _enrichedTracks.value = _enrichedTracks.value + (effectiveTrack.id to ytTrack)
+                        audioEngine.pause()
+                        audioEngine.ensureAudioOutputActiveAndFocus()
+                        _activeYouTubeTrack.value = ytTrack
+                        _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                            activeVideoId = feedVid,
+                            isPlaying = false,
+                            positionMs = 0L,
+                            durationMs = ytTrack.durationMs,
+                            error = null,
+                        )
+                        youtubePlayerController.loadVideo(feedVid)
+                        startYouTubeWatchdog(ytTrack)
+                        ensureSyncedLyricsFor(ytTrack)
+                        repository.recordListeningHistory(ytTrack)
+                        observeCommentsFor(ytTrack)
+                        return@launch
+                    }
                 }
             }
             audioEngine.playTrack(effectiveTrack)
@@ -843,8 +948,10 @@ class MelodyViewModel(
                 youtubePlayerController.pause()
                 _youtubePlayerState.value = ytState.copy(isPlaying = false)
             } else {
+                audioEngine.ensureAudioOutputActiveAndFocus()
                 youtubePlayerController.play()
-                _youtubePlayerState.value = ytState.copy(isPlaying = true)
+                _youtubePlayerState.value = ytState.copy(error = null)
+                startYouTubeWatchdog(ytTrack)
             }
             return
         }
@@ -1241,7 +1348,11 @@ class MelodyViewModel(
      * or requiring any user click. Uses BuildConfig.YOUTUBE_API_KEY (from .env / Secrets panel)
      * with fallback to any key stored in local DataStore.
      */
-    private fun triggerAutoSeederIfNeeded(candidateKey: String) {
+    fun fetchRemainingSongs() {
+        triggerAutoSeederIfNeeded(BuildConfig.YOUTUBE_API_KEY, forceResetQuotaFlag = true)
+    }
+
+    private fun triggerAutoSeederIfNeeded(candidateKey: String, forceResetQuotaFlag: Boolean = false) {
         val raw = candidateKey.trim().ifBlank { _youtubeApiKey.value.trim() }
         val effectiveKey = if (raw.startsWith("YOUR_")) _youtubeApiKey.value.trim() else raw
         if (effectiveKey.isBlank() || effectiveKey.startsWith("YOUR_")) return
@@ -1253,8 +1364,9 @@ class MelodyViewModel(
             autoSeeder.runIfNeeded(
                 apiKey = effectiveKey,
                 isAdminUser = true,
-                channels = DEFAULT_ETHIOPIAN_CHANNELS,
+                channels = DEFAULT_ETHIOPIAN_SEED_SOURCES,
                 targetCount = DEFAULT_YOUTUBE_TARGET_COUNT,
+                forceResetQuotaFlag = forceResetQuotaFlag,
                 onBadgeUpdate = { badge -> _autoSeederBadge.value = badge },
                 onBatchCommitted = { refreshSongsFirstPage() },
             )
@@ -1267,6 +1379,7 @@ class MelodyViewModel(
         sleepJob?.cancel()
         searchJob?.cancel()
         lyricsJob?.cancel()
+        ytWatchdogJob?.cancel()
         importJob?.cancel()
         autoSeedJob?.cancel()
         autoSeeder.cancel()

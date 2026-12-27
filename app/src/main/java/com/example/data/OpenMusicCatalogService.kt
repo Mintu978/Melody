@@ -239,11 +239,14 @@ class OpenMusicCatalogService {
      * by checking Internet Archive, Audius, and iTunes concurrently.
      */
     suspend fun findPlayableStreamFor(title: String, artist: String): String? = withContext(Dispatchers.IO) {
-        val cleanedTitle = cleanSearchTitle(title)
-        val query = listOf(cleanedTitle, artist)
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-            .take(80)
+        val cleanedTitle = cleanSearchTitle(title).replace(" - ", " ").replace(Regex("\\s+"), " ").trim()
+        val isGenericChannel = Regex("""\b(tube|records|official|vevo|entertainment|music|channel)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(artist)
+        val query = if (title.contains(" - ") || isGenericChannel) {
+            cleanedTitle
+        } else {
+            listOf(cleanedTitle, artist).filter { it.isNotBlank() }.joinToString(" ")
+        }.take(80)
         if (query.isBlank()) return@withContext null
 
         val (archive, audius, itunes) = coroutineScope {

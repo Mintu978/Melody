@@ -331,6 +331,7 @@ service cloud.firestore {
         (!('quotaExhaustedDate' in data) || data.quotaExhaustedDate == null || (data.quotaExhaustedDate is string && data.quotaExhaustedDate.size() <= 32)) &&
         (!('currentChannel' in data) || data.currentChannel == null || (data.currentChannel is string && data.currentChannel.size() <= 160)) &&
         (!('uploadsPlaylistCache' in data) || data.uploadsPlaylistCache is map) &&
+        (!('exhaustedSources' in data) || (data.exhaustedSources is list && data.exhaustedSources.size() <= 200)) &&
         (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
     }
 

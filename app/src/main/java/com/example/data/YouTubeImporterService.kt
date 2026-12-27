@@ -118,6 +118,14 @@ class YouTubeImporterService(
         val clean = identifier.trim()
         if (clean.isEmpty()) return@withContext null
 
+        if (clean.startsWith("PL") && clean.length >= 16) {
+            return@withContext ResolvedYouTubeChannel(
+                channelId = clean,
+                channelTitle = "Ethiopian Playlist",
+                uploadsPlaylistId = clean,
+            )
+        }
+
         val attempts: List<Map<String, String>> = when {
             clean.startsWith("UC") && clean.length >= 20 -> listOf(
                 mapOf("part" to "contentDetails,snippet", "id" to clean, "key" to apiKey)

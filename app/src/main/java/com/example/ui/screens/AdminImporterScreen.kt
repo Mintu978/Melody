@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AMHARIC_SONG_CATEGORIES
 import com.example.data.DEFAULT_ETHIOPIAN_CHANNELS
+import com.example.data.DEFAULT_ETHIOPIAN_PLAYLISTS
 import com.example.data.ImportRunStatus
 import com.example.data.MELODY_ADMIN_EMAIL
 import com.example.data.YouTubeImportState
@@ -450,7 +451,7 @@ fun AdminImporterScreen(
                     }
 
                     Text(
-                        text = "Built-in channels (${DEFAULT_ETHIOPIAN_CHANNELS.size}): ${DEFAULT_ETHIOPIAN_CHANNELS.take(5).joinToString(", ")} + ${DEFAULT_ETHIOPIAN_CHANNELS.size - 5} more",
+                        text = "Built-in sources: ${DEFAULT_ETHIOPIAN_PLAYLISTS.size} playlists + ${DEFAULT_ETHIOPIAN_CHANNELS.size} channels (uses quota-safe playlistItems.list)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MelodyTextTertiary,
                     )

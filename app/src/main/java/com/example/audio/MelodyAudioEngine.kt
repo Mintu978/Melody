@@ -29,7 +29,7 @@ import java.security.MessageDigest
 import kotlin.math.abs
 
 private const val TAG = "MelodyAudioEngine"
-private const val STREAM_USER_AGENT = "MelodyAndroid/1.1"
+private const val STREAM_USER_AGENT = "MelodyAndroid/1.1 (https://melody.app; audio-player)"
 private const val MAX_REDIRECT_HOPS = 6
 
 data class PlaybackState(
@@ -299,7 +299,7 @@ class MelodyAudioEngine(context: Context) {
     /**
      * Unmutes STREAM_MUSIC if muted and requests media AudioFocus so audio output is audible.
      */
-    private fun ensureAudioOutputActiveAndFocus() {
+    fun ensureAudioOutputActiveAndFocus() {
         runCatching {
             if (audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
                 audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
@@ -350,7 +350,11 @@ class MelodyAudioEngine(context: Context) {
      * MediaPlayer receives a direct audio stream URL without triggering Range 416/403 rejections.
      */
     private fun resolveDirectStreamUrl(initialUrl: String): String? {
-        var current = initialUrl
+        var current = if (initialUrl.startsWith("http://")) {
+            "https://" + initialUrl.removePrefix("http://")
+        } else {
+            initialUrl
+        }
         repeat(MAX_REDIRECT_HOPS) {
             var conn: HttpURLConnection? = null
             try {
@@ -358,17 +362,30 @@ class MelodyAudioEngine(context: Context) {
                     instanceFollowRedirects = false
                     connectTimeout = 8_000
                     readTimeout = 8_000
-                    requestMethod = "GET"
+                    requestMethod = "HEAD"
                     setRequestProperty("User-Agent", STREAM_USER_AGENT)
                 }
-                val code = conn.responseCode
+                var code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_BAD_METHOD || code == HttpURLConnection.HTTP_NOT_IMPLEMENTED) {
+                    conn.disconnect()
+                    conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 8_000
+                        readTimeout = 8_000
+                        requestMethod = "GET"
+                        setRequestProperty("User-Agent", STREAM_USER_AGENT)
+                        setRequestProperty("Range", "bytes=0-1")
+                    }
+                    code = conn.responseCode
+                }
                 when (code) {
                     HttpURLConnection.HTTP_MOVED_PERM,
                     HttpURLConnection.HTTP_MOVED_TEMP,
                     HttpURLConnection.HTTP_SEE_OTHER,
                     307, 308 -> {
                         val location = conn.getHeaderField("Location") ?: return null
-                        current = URL(URL(current), location).toString()
+                        val next = URL(URL(current), location).toString()
+                        current = if (next.startsWith("http://")) "https://" + next.removePrefix("http://") else next
                     }
                     in 200..299 -> {
                         val contentType = conn.contentType.orEmpty().lowercase()
@@ -380,7 +397,7 @@ class MelodyAudioEngine(context: Context) {
                     }
                     else -> {
                         Log.w(TAG, "Stream preflight HTTP $code for $current")
-                        return null
+                        return if (code == 403 || code == 404 || code == 410) null else current
                     }
                 }
             } catch (e: Exception) {
@@ -481,6 +498,20 @@ class MelodyAudioEngine(context: Context) {
                 "Original Master • Clear Unmuted Output"
             }
         )
+    }
+
+    fun pause() {
+        pendingPlayWhenPrepared = false
+        val player = mediaPlayer ?: return
+        if (!isPrepared || hasError) return
+        try {
+            if (player.isPlaying) {
+                player.pause()
+                _state.value = _state.value.copy(isPlaying = false)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "pause ignored: ${e.message}")
+        }
     }
 
     fun togglePlayPause() {
