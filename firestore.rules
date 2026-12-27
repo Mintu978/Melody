@@ -32,6 +32,32 @@ service cloud.firestore {
       return ts is timestamp && ts <= request.time;
     }
 
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'randomuse978@gmail.com')
+      );
+    }
+
+    function isValidYoutubeId(id) {
+      return id is string && id.matches('^[a-zA-Z0-9_\\-]{6,20}$');
+    }
+
+    function isValidSong(data, youtubeId) {
+      return data.youtubeId == youtubeId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 140 &&
+        data.thumbnail is string && data.thumbnail.size() <= 500 && data.thumbnail.matches('^https://.*') &&
+        (!('duration' in data) || data.duration == null || (data.duration is string && data.duration.size() <= 32)) &&
+        (!('durationMs' in data) || data.durationMs == null || (data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000)) &&
+        (!('category' in data) || data.category == null || (data.category is string && data.category.size() <= 60)) &&
+        (!('tags' in data) || data.tags == null || (data.tags is list && data.tags.size() <= 20)) &&
+        (!('publishedAt' in data) || data.publishedAt == null || (data.publishedAt is string && data.publishedAt.size() <= 64)) &&
+        isValidTimestamp(data.addedAt) &&
+        (!('source' in data) || data.source == 'youtube') &&
+        (!('visibility' in data) || data.visibility in ['public', 'unlisted']);
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() <= 128 &&
@@ -294,6 +320,36 @@ service cloud.firestore {
       allow get: if isValidId(releaseId) && isSignedIn() && existing().buildStatus == 'success';
       allow list: if isSignedIn() && resource.data.buildStatus == 'success';
       allow create, update, delete: if false;
+    }
+
+    function isValidSeederState(data) {
+      return (!('currentChannelIndex' in data) || (data.currentChannelIndex is int && data.currentChannelIndex >= 0 && data.currentChannelIndex <= 500)) &&
+        (!('nextPageToken' in data) || data.nextPageToken == null || (data.nextPageToken is string && data.nextPageToken.size() <= 500)) &&
+        (!('totalSynced' in data) || (data.totalSynced is int && data.totalSynced >= 0 && data.totalSynced <= 100000)) &&
+        (!('targetCount' in data) || (data.targetCount is int && data.targetCount >= 1 && data.targetCount <= 100000)) &&
+        (!('completed' in data) || data.completed is bool) &&
+        (!('quotaExhaustedDate' in data) || data.quotaExhaustedDate == null || (data.quotaExhaustedDate is string && data.quotaExhaustedDate.size() <= 32)) &&
+        (!('currentChannel' in data) || data.currentChannel == null || (data.currentChannel is string && data.currentChannel.size() <= 160)) &&
+        (!('uploadsPlaylistCache' in data) || data.uploadsPlaylistCache is map) &&
+        (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+    }
+
+    // --- /songs/{youtubeId} (public-read YouTube catalog; admin-only writes) ---
+    match /songs/{youtubeId} {
+      allow get: if isValidYoutubeId(youtubeId);
+      allow list: if true;
+      allow create, update: if isValidYoutubeId(youtubeId) &&
+        isAdmin() &&
+        isValidSong(incoming(), youtubeId);
+      allow delete: if isValidYoutubeId(youtubeId) && isAdmin();
+    }
+
+    // --- /system/seederState (public-read progress checkpoint; admin-only writes) ---
+    match /system/seederState {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidSeederState(incoming());
+      allow delete: if false;
     }
   }
 }

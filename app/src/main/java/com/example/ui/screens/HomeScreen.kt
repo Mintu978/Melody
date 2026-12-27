@@ -27,9 +27,12 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.AMHARIC_SONG_CATEGORIES
 import com.example.data.DataUiState
 import com.example.data.Track
 import com.example.data.formatDuration
@@ -60,6 +64,7 @@ import com.example.ui.theme.MelodyCanvas
 import com.example.ui.theme.MelodyCrimson
 import com.example.ui.theme.MelodyCrimsonSoft
 import com.example.ui.theme.MelodyDivider
+import com.example.ui.theme.MelodyOnPrimary
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
@@ -72,23 +77,11 @@ private enum class ListeningSectionTab(val label: String) {
     ARTIST("Artist"),
 }
 
-private val HomeGenreChips = listOf(
-    "All",
-    "Amharic",
-    "Tizita",
-    "Eskista",
-    "Ethio-Jazz",
-    "Pop",
-    "Mezmur",
-)
+private val HomeGenreChips = AMHARIC_SONG_CATEGORIES
 
 /**
- * Crisp Light "Listening" Home Screen matching the 2nd column & bottom-left screens of image_f295501e.png:
- * - "Listening" header + Notification Bell (Updates) + User Avatar (Profile)
- * - Rounded White Search Bar ("Search Music") + Creator Studio Filter button
- * - Text-underline tabs: Overview | Songs | Albums | Artist
- * - Featured White Album/Track Cards with crisp artwork, track count, & scarlet Heart icon
- * - Clean Playlist / Song list with artwork thumbnail, artist sub-label, title, and right-aligned duration
+ * Spotify-style Dark "Listening" Home Screen with paginated Firestore Amharic categories,
+ * fast loading (20 songs per page for free Spark Plan), and crisp dark cards.
  */
 @Composable
 fun HomeScreen(
@@ -97,6 +90,11 @@ fun HomeScreen(
     userPhotoUrl: String?,
     hasPendingUpdate: Boolean,
     currentTrackId: String?,
+    selectedCategory: String = "All",
+    hasMoreSongs: Boolean = false,
+    isLoadingSongsPage: Boolean = false,
+    onSelectCategory: (String) -> Unit = {},
+    onLoadMoreSongs: () -> Unit = {},
     onPlayTrack: (Track) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenSearch: () -> Unit,
@@ -107,7 +105,7 @@ fun HomeScreen(
 ) {
     val tracks = (publicTracksState as? DataUiState.Success)?.data.orEmpty()
     var activeTab by remember { mutableStateOf(ListeningSectionTab.OVERVIEW) }
-    var selectedGenre by remember { mutableStateOf("All") }
+    val selectedGenre = selectedCategory
 
     val filteredTracks = remember(tracks, selectedGenre) {
         if (selectedGenre == "All") tracks
@@ -357,7 +355,7 @@ fun HomeScreen(
                                     color = if (isSelected) MelodyCrimson else MelodyDivider,
                                     shape = RoundedCornerShape(50),
                                 )
-                                .clickable { selectedGenre = genre }
+                                .clickable { onSelectCategory(genre) }
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                                 .testTag("home_chip_${genre.lowercase().replace(" ", "_")}"),
                             contentAlignment = Alignment.Center,
@@ -366,7 +364,7 @@ fun HomeScreen(
                                 text = genre,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else MelodyTextSecondary,
+                                color = if (isSelected) MelodyOnPrimary else MelodyTextSecondary,
                                 maxLines = 1,
                             )
                         }
@@ -465,6 +463,31 @@ fun HomeScreen(
                                     isActive = track.id == currentTrackId,
                                     onClick = { onPlayTrack(track) },
                                 )
+                            }
+                        }
+                        if (hasMoreSongs || isLoadingSongsPage) {
+                            Spacer(Modifier.height(14.dp))
+                            OutlinedButton(
+                                onClick = onLoadMoreSongs,
+                                enabled = !isLoadingSongsPage,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MelodyCrimson),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("home_load_more_songs_button"),
+                            ) {
+                                if (isLoadingSongsPage) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = MelodyCrimson,
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Loading 20 more...")
+                                } else {
+                                    Text("Load More (20 songs)", fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
@@ -804,7 +827,7 @@ fun TrackListRow(
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "Play ${track.title}",
-                    tint = if (isActive) Color.White else MelodyTextPrimary,
+                    tint = if (isActive) MelodyOnPrimary else MelodyTextPrimary,
                     modifier = Modifier.size(20.dp),
                 )
             }

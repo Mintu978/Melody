@@ -69,6 +69,7 @@ import com.example.ui.components.CoverArt
 import com.example.ui.theme.MelodyCanvas
 import com.example.ui.theme.MelodyCrimson
 import com.example.ui.theme.MelodyCrimsonSoft
+import com.example.ui.theme.MelodyOnPrimary
 import com.example.ui.theme.MelodyDivider
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
@@ -187,7 +188,7 @@ fun LibraryScreen(
                                     Icon(
                                         imageVector = tab.icon,
                                         contentDescription = tab.label,
-                                        tint = if (selected) Color.White else MelodyCrimson,
+                                        tint = if (selected) MelodyOnPrimary else MelodyCrimson,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }

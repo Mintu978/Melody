@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.audio.AudioRecorderHelper
 import com.example.audio.IngestedAudioResult
 import com.example.audio.MelodyAudioEngine
@@ -13,12 +14,19 @@ import com.example.data.AiLyricsService
 import com.example.data.AppRelease
 import com.example.data.AudioQualityMode
 import com.example.data.AutoLyricsResolver
+import com.example.data.AutoSeederBadgeState
 import com.example.data.CURRENT_COMMIT_SHA
+import com.example.data.DEFAULT_ETHIOPIAN_CHANNELS
+import com.example.data.DEFAULT_YOUTUBE_TARGET_COUNT
 import com.example.data.DataUiState
+import com.example.data.FIRESTORE_SONG_PAGE_SIZE
 import com.example.data.GeneratedLyricsResult
+import com.example.data.ImportRunStatus
+import com.example.data.ImporterPrefs
 import com.example.data.LikedTrack
 import com.example.data.ListeningHistoryEntry
 import com.example.data.LyricsDraft
+import com.example.data.MELODY_ADMIN_EMAIL
 import com.example.data.MelodyCatalog
 import com.example.data.MelodyRepository
 import com.example.data.NetworkMonitor
@@ -29,11 +37,19 @@ import com.example.data.Playlist
 import com.example.data.Track
 import com.example.data.TrackComment
 import com.example.data.UserProfile
+import com.example.data.YouTubeImportState
+import com.example.data.YouTubePlayerState
+import com.example.data.YouTubeSong
 import com.example.data.buildEvenLrcFromText
 import com.example.data.canOwnerDelete
 import com.example.data.detectLanguageFromText
+import com.example.data.extractTrackYouTubeId
+import com.example.data.isYouTubeTrack
+import com.example.ui.components.YouTubePlayerCallbacks
+import com.example.ui.components.YouTubePlayerController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -65,6 +81,7 @@ enum class MelodyTab(val route: String) {
     SEARCH("search"),
     LIBRARY("library"),
     STUDIO("studio"),
+    ADMIN("admin"),
     PROFILE("profile"),
 }
 
@@ -76,6 +93,7 @@ class MelodyViewModel(
     private val recorderHelper: AudioRecorderHelper,
     networkMonitor: NetworkMonitor,
     private val openCatalogService: OpenMusicCatalogService = OpenMusicCatalogService(),
+    private val importerPrefs: ImporterPrefs? = null,
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(MelodyTab.HOME)
@@ -90,7 +108,64 @@ class MelodyViewModel(
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
-    val playbackState: StateFlow<PlaybackState> = audioEngine.state
+    val youtubePlayerController = YouTubePlayerController()
+    private val _youtubePlayerState = MutableStateFlow(YouTubePlayerState())
+    val youtubePlayerState: StateFlow<YouTubePlayerState> = _youtubePlayerState.asStateFlow()
+    private val _activeYouTubeTrack = MutableStateFlow<Track?>(null)
+
+    val youtubePlayerCallbacks = object : YouTubePlayerCallbacks {
+        override fun onReady() {
+            _youtubePlayerState.value = _youtubePlayerState.value.copy(isReady = true, error = null)
+        }
+
+        override fun onStateChange(isPlaying: Boolean, isEnded: Boolean, isBuffering: Boolean) {
+            _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                isPlaying = isPlaying,
+                error = null,
+            )
+            if (isEnded && _activeYouTubeTrack.value != null) {
+                skipNext()
+            }
+        }
+
+        override fun onTimeUpdate(positionMs: Long, durationMs: Long) {
+            if (_activeYouTubeTrack.value == null) return
+            val existing = _youtubePlayerState.value
+            val resolvedDur = if (durationMs > 0L) durationMs else existing.durationMs
+            _youtubePlayerState.value = existing.copy(
+                positionMs = positionMs,
+                durationMs = resolvedDur,
+            )
+        }
+
+        override fun onError(message: String) {
+            _youtubePlayerState.value = _youtubePlayerState.value.copy(isPlaying = false, error = message)
+            _statusBanner.value = message
+        }
+    }
+
+    val playbackState: StateFlow<PlaybackState> = combine(
+        audioEngine.state,
+        _activeYouTubeTrack,
+        _youtubePlayerState,
+    ) { nativeState, ytTrack, ytState ->
+        if (ytTrack != null) {
+            PlaybackState(
+                currentTrack = ytTrack,
+                isPlaying = ytState.isPlaying,
+                positionMs = ytState.positionMs,
+                durationMs = ytState.durationMs.takeIf { it > 0L } ?: ytTrack.durationMs,
+                qualityMode = nativeState.qualityMode,
+                shuffleEnabled = nativeState.shuffleEnabled,
+                repeatEnabled = nativeState.repeatEnabled,
+                sleepTimerMinutes = nativeState.sleepTimerMinutes,
+                dspSummary = "YouTube IFrame Audio Stream",
+                error = ytState.error,
+            )
+        } else {
+            nativeState
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), audioEngine.state.value)
 
     val networkStatus: StateFlow<NetworkStatus> = networkMonitor.observeStatus()
         .stateIn(
@@ -119,16 +194,47 @@ class MelodyViewModel(
     private val _isLoadingCatalog = MutableStateFlow(false)
     val isLoadingCatalog: StateFlow<Boolean> = _isLoadingCatalog.asStateFlow()
 
+    // Paginated Firestore `songs` collection (20 per page for Spark plan efficiency)
+    private val _youtubeSongs = MutableStateFlow<List<YouTubeSong>>(emptyList())
+    val youtubeSongs: StateFlow<List<YouTubeSong>> = _youtubeSongs.asStateFlow()
+
+    private val _selectedSongCategory = MutableStateFlow("All")
+    val selectedSongCategory: StateFlow<String> = _selectedSongCategory.asStateFlow()
+
+    private val _isLoadingSongsPage = MutableStateFlow(false)
+    val isLoadingSongsPage: StateFlow<Boolean> = _isLoadingSongsPage.asStateFlow()
+
+    private val _hasMoreSongs = MutableStateFlow(true)
+    val hasMoreSongs: StateFlow<Boolean> = _hasMoreSongs.asStateFlow()
+
+    private var songsLastCursor: DocumentSnapshot? = null
+
+    // Built-in YouTube -> Firestore Admin Importer state
+    private val youtubeImporter by lazy { repository.createYouTubeImporter() }
+    private var importJob: Job? = null
+
+    private val _youtubeApiKey = MutableStateFlow("")
+    val youtubeApiKey: StateFlow<String> = _youtubeApiKey.asStateFlow()
+
+    private val _extraChannelsRaw = MutableStateFlow("")
+    val extraChannelsRaw: StateFlow<String> = _extraChannelsRaw.asStateFlow()
+
+    private val _importState = MutableStateFlow(YouTubeImportState())
+    val importState: StateFlow<YouTubeImportState> = _importState.asStateFlow()
+
     val publicTracksState: StateFlow<DataUiState<List<Track>>> = combine(
         repository.observePublicTracks(),
+        _youtubeSongs,
         _openCatalogTracks,
-    ) { remote, openTracks ->
-        val merged = (remote + openTracks + MelodyCatalog.sampleTracks).distinctBy { it.id }
+    ) { remote, ytSongs, openTracks ->
+        val ytTracks = ytSongs.map { it.toTrack() }
+        val merged = (ytTracks + remote + openTracks + MelodyCatalog.sampleTracks).distinctBy { it.id }
         DataUiState.Success(merged) as DataUiState<List<Track>>
     }
         .catch { error ->
             Log.e(TAG, unwrapFirestoreError(error, "Failed to load catalog"), error)
-            val fallback = (_openCatalogTracks.value + MelodyCatalog.sampleTracks).distinctBy { it.id }
+            val ytTracks = _youtubeSongs.value.map { it.toTrack() }
+            val fallback = (ytTracks + _openCatalogTracks.value + MelodyCatalog.sampleTracks).distinctBy { it.id }
             emit(DataUiState.Success(fallback))
         }
         .stateIn(
@@ -284,6 +390,11 @@ class MelodyViewModel(
     private var sleepJob: Job? = null
     private var searchJob: Job? = null
     private var lyricsJob: Job? = null
+    private var autoSeedJob: Job? = null
+
+    private val autoSeeder by lazy { repository.createAutoYouTubeSeeder(importerPrefs) }
+    private val _autoSeederBadge = MutableStateFlow(AutoSeederBadgeState())
+    val autoSeederBadge: StateFlow<AutoSeederBadgeState> = _autoSeederBadge.asStateFlow()
 
     init {
         val user = Firebase.auth.currentUser
@@ -297,14 +408,190 @@ class MelodyViewModel(
             }
         }
         audioEngine.onTrackCompleted = { skipNext() }
+        importerPrefs?.let { prefs ->
+            viewModelScope.launch {
+                prefs.youtubeApiKey.collect { key ->
+                    _youtubeApiKey.value = key
+                    if (key.isNotBlank()) triggerAutoSeederIfNeeded(key)
+                }
+            }
+            viewModelScope.launch {
+                prefs.extraChannels.collect { _extraChannelsRaw.value = it }
+            }
+        }
+        refreshSongsFirstPage()
         refreshOpenCatalog()
+        triggerAutoSeederIfNeeded(BuildConfig.YOUTUBE_API_KEY)
         // Poll playback position frequently for tight lyric synchronization
         viewModelScope.launch {
             while (isActive) {
-                audioEngine.pollPosition()
+                if (_activeYouTubeTrack.value == null) {
+                    audioEngine.pollPosition()
+                }
                 delay(120L)
             }
         }
+    }
+
+    fun selectSongCategory(category: String) {
+        if (_selectedSongCategory.value == category) return
+        _selectedSongCategory.value = category
+        refreshSongsFirstPage(category)
+    }
+
+    /** Loads the initial page (limit 20) from Firestore `songs` collection. */
+    fun refreshSongsFirstPage(category: String = _selectedSongCategory.value) {
+        songsLastCursor = null
+        _hasMoreSongs.value = true
+        viewModelScope.launch {
+            _isLoadingSongsPage.value = true
+            try {
+                repository.fetchSongsPage(
+                    category = category,
+                    pageSize = FIRESTORE_SONG_PAGE_SIZE,
+                    lastDocument = null,
+                ).onSuccess { (items, nextCursor) ->
+                    _youtubeSongs.value = items
+                    songsLastCursor = nextCursor
+                    _hasMoreSongs.value = nextCursor != null
+                }.onFailure { err ->
+                    Log.w(TAG, "Paginated songs load skipped: ${err.message}")
+                    _hasMoreSongs.value = false
+                }
+            } finally {
+                _isLoadingSongsPage.value = false
+            }
+        }
+    }
+
+    /** Fetches the next 20 songs from Firestore using `startAfter` pagination. */
+    fun loadMoreSongs() {
+        if (_isLoadingSongsPage.value || !_hasMoreSongs.value) return
+        val cursor = songsLastCursor ?: run {
+            _hasMoreSongs.value = false
+            return
+        }
+        viewModelScope.launch {
+            _isLoadingSongsPage.value = true
+            try {
+                repository.fetchSongsPage(
+                    category = _selectedSongCategory.value,
+                    pageSize = FIRESTORE_SONG_PAGE_SIZE,
+                    lastDocument = cursor,
+                ).onSuccess { (items, nextCursor) ->
+                    val merged = (_youtubeSongs.value + items).distinctBy { it.resolvedYoutubeId }
+                    _youtubeSongs.value = merged
+                    songsLastCursor = nextCursor
+                    _hasMoreSongs.value = nextCursor != null && items.isNotEmpty()
+                }.onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Failed to load more songs."
+                }
+            } finally {
+                _isLoadingSongsPage.value = false
+            }
+        }
+    }
+
+    fun saveYoutubeApiKey(key: String) {
+        val cleaned = key.trim()
+        _youtubeApiKey.value = cleaned
+        viewModelScope.launch {
+            importerPrefs?.saveYouTubeApiKey(cleaned)
+        }
+    }
+
+    fun clearYoutubeApiKey() {
+        _youtubeApiKey.value = ""
+        viewModelScope.launch {
+            importerPrefs?.saveYouTubeApiKey("")
+        }
+    }
+
+    fun saveExtraChannels(raw: String) {
+        val cleaned = raw.trim()
+        _extraChannelsRaw.value = cleaned
+        viewModelScope.launch {
+            importerPrefs?.saveExtraChannels(cleaned)
+        }
+    }
+
+    fun startYouTubeSync(
+        apiKey: String,
+        extraChannelsRaw: String,
+        enrichDurations: Boolean,
+    ) {
+        if (apiKey.isBlank()) {
+            _statusBanner.value = "Enter your YouTube Data API v3 key first."
+            return
+        }
+        importJob?.cancel()
+        val extraList = extraChannelsRaw
+            .split(",", "\n")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val channels = (DEFAULT_ETHIOPIAN_CHANNELS + extraList).distinct()
+
+        importJob = viewModelScope.launch {
+            youtubeImporter.syncChannelsToFirestore(
+                apiKey = apiKey,
+                channels = channels,
+                targetCount = DEFAULT_YOUTUBE_TARGET_COUNT,
+                enrichDurations = enrichDurations,
+                onState = { state -> _importState.value = state },
+            )
+            if (_importState.value.docsSaved > 0) {
+                refreshSongsFirstPage()
+            }
+        }
+    }
+
+    fun togglePauseYouTubeSync() {
+        val current = _importState.value.status
+        if (current == ImportRunStatus.RUNNING) {
+            youtubeImporter.setPaused(true)
+        } else if (current == ImportRunStatus.PAUSED) {
+            youtubeImporter.setPaused(false)
+        }
+    }
+
+    fun stopYouTubeSync() {
+        youtubeImporter.cancel()
+    }
+
+    fun addSingleYouTubeLink(urlOrId: String, category: String) {
+        if (_importState.value.singleAddBusy) return
+        viewModelScope.launch {
+            _importState.value = _importState.value.copy(singleAddBusy = true)
+            try {
+                youtubeImporter.importSingleYouTubeLink(
+                    urlOrId = urlOrId,
+                    apiKey = _youtubeApiKey.value,
+                    categoryOverride = category,
+                ).onSuccess { song ->
+                    _youtubeSongs.value = (listOf(song) + _youtubeSongs.value).distinctBy { it.resolvedYoutubeId }
+                    _importState.value = _importState.value.copy(
+                        singleAddBusy = false,
+                        statusMessage = "Added \"${song.title}\" by ${song.artist}",
+                    )
+                    _statusBanner.value = "Added \"${song.title}\" to Firestore songs!"
+                }.onFailure { err ->
+                    val msg = err.localizedMessage ?: "Could not add YouTube link."
+                    _importState.value = _importState.value.copy(
+                        singleAddBusy = false,
+                        statusMessage = msg,
+                    )
+                    _statusBanner.value = msg
+                }
+            } catch (e: CancellationException) {
+                _importState.value = _importState.value.copy(singleAddBusy = false)
+                throw e
+            }
+        }
+    }
+
+    fun toggleYouTubeVideoStage() {
+        val cur = _youtubePlayerState.value
+        _youtubePlayerState.value = cur.copy(showVideoStage = !cur.showVideoStage)
     }
 
     /** Automatically fetches the multi-source Ethiopian & Amharic music catalog on startup without prompting. */
@@ -406,6 +693,41 @@ class MelodyViewModel(
         var effectiveTrack = _enrichedTracks.value[track.id] ?: track
         if (openSheet) _showNowPlaying.value = true
         viewModelScope.launch {
+            if (effectiveTrack.isYouTubeTrack()) {
+                val videoId = effectiveTrack.extractTrackYouTubeId()
+                if (videoId.isNullOrBlank()) {
+                    _statusBanner.value = "Invalid YouTube video ID."
+                    return@launch
+                }
+                // Pause native engine and route smoothly to YouTube IFrame API player
+                if (audioEngine.state.value.isPlaying) {
+                    audioEngine.togglePlayPause()
+                }
+                _activeYouTubeTrack.value = effectiveTrack
+                _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                    activeVideoId = videoId,
+                    isPlaying = true,
+                    positionMs = 0L,
+                    durationMs = effectiveTrack.durationMs,
+                    error = null,
+                )
+                youtubePlayerController.loadVideo(videoId)
+                ensureSyncedLyricsFor(effectiveTrack)
+                repository.recordListeningHistory(effectiveTrack)
+                observeCommentsFor(effectiveTrack)
+                return@launch
+            }
+
+            // Native audio playback path: pause any active YouTube stream first
+            if (_activeYouTubeTrack.value != null) {
+                youtubePlayerController.pause()
+                _activeYouTubeTrack.value = null
+                _youtubePlayerState.value = _youtubePlayerState.value.copy(
+                    isPlaying = false,
+                    showVideoStage = false,
+                )
+            }
+
             val hasPlayableHttp = !effectiveTrack.streamUrl.isNullOrBlank() &&
                 (effectiveTrack.streamUrl?.startsWith("http") == true)
             val hasLocalFile = !effectiveTrack.localAudioPath.isNullOrBlank() &&
@@ -512,6 +834,20 @@ class MelodyViewModel(
     }
 
     fun togglePlayPause() {
+        val ytTrack = _activeYouTubeTrack.value
+        if (ytTrack != null) {
+            val ytState = _youtubePlayerState.value
+            if (ytState.error != null) {
+                playTrack(ytTrack)
+            } else if (ytState.isPlaying) {
+                youtubePlayerController.pause()
+                _youtubePlayerState.value = ytState.copy(isPlaying = false)
+            } else {
+                youtubePlayerController.play()
+                _youtubePlayerState.value = ytState.copy(isPlaying = true)
+            }
+            return
+        }
         val current = playbackState.value.currentTrack
         if (playbackState.value.error != null && current != null) {
             playTrack(current)
@@ -520,7 +856,14 @@ class MelodyViewModel(
         audioEngine.togglePlayPause()
     }
 
-    fun seekTo(ms: Long) = audioEngine.seekTo(ms)
+    fun seekTo(ms: Long) {
+        if (_activeYouTubeTrack.value != null) {
+            youtubePlayerController.seekTo(ms)
+            _youtubePlayerState.value = _youtubePlayerState.value.copy(positionMs = ms.coerceAtLeast(0L))
+            return
+        }
+        audioEngine.seekTo(ms)
+    }
 
     fun setAudioQualityMode(mode: AudioQualityMode) = audioEngine.setQualityMode(mode)
 
@@ -534,7 +877,12 @@ class MelodyViewModel(
         if (minutes != null) {
             sleepJob = viewModelScope.launch {
                 delay(minutes * 60_000L)
-                if (audioEngine.state.value.isPlaying) audioEngine.togglePlayPause()
+                if (_activeYouTubeTrack.value != null && _youtubePlayerState.value.isPlaying) {
+                    youtubePlayerController.pause()
+                    _youtubePlayerState.value = _youtubePlayerState.value.copy(isPlaying = false)
+                } else if (audioEngine.state.value.isPlaying) {
+                    audioEngine.togglePlayPause()
+                }
                 audioEngine.setSleepTimer(null)
                 _statusBanner.value = "Sleep timer paused playback"
             }
@@ -888,12 +1236,42 @@ class MelodyViewModel(
         _followedArtists.value = if (artistName in current) current - artistName else current + artistName
     }
 
+    /**
+     * Zero-click automatic background seeder: runs silently on startup without blocking UI
+     * or requiring any user click. Uses BuildConfig.YOUTUBE_API_KEY (from .env / Secrets panel)
+     * with fallback to any key stored in local DataStore.
+     */
+    private fun triggerAutoSeederIfNeeded(candidateKey: String) {
+        val raw = candidateKey.trim().ifBlank { _youtubeApiKey.value.trim() }
+        val effectiveKey = if (raw.startsWith("YOUR_")) _youtubeApiKey.value.trim() else raw
+        if (effectiveKey.isBlank() || effectiveKey.startsWith("YOUR_")) return
+        val email = Firebase.auth.currentUser?.email
+        val isAdmin = email.equals(MELODY_ADMIN_EMAIL, ignoreCase = true)
+        if (!isAdmin) return
+        if (autoSeedJob?.isActive == true) return
+        autoSeedJob = viewModelScope.launch {
+            autoSeeder.runIfNeeded(
+                apiKey = effectiveKey,
+                isAdminUser = true,
+                channels = DEFAULT_ETHIOPIAN_CHANNELS,
+                targetCount = DEFAULT_YOUTUBE_TARGET_COUNT,
+                onBadgeUpdate = { badge -> _autoSeederBadge.value = badge },
+                onBatchCommitted = { refreshSongsFirstPage() },
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
         sleepJob?.cancel()
         searchJob?.cancel()
         lyricsJob?.cancel()
+        importJob?.cancel()
+        autoSeedJob?.cancel()
+        autoSeeder.cancel()
+        youtubeImporter.cancel()
+        youtubePlayerController.destroy()
         recorderHelper.stopRecording()
         audioEngine.release()
     }

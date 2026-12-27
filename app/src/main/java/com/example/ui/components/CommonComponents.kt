@@ -30,11 +30,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -98,6 +100,7 @@ import com.example.ui.theme.MelodyCrimson
 import com.example.ui.theme.MelodyCrimsonDeep
 import com.example.ui.theme.MelodyCrimsonSoft
 import com.example.ui.theme.MelodyDivider
+import com.example.ui.theme.MelodyOnPrimary
 import com.example.ui.theme.MelodyOutline
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
@@ -127,7 +130,7 @@ fun MelodyBrandMark(
         Icon(
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = "Melody",
-            tint = Color.White,
+            tint = MelodyOnPrimary,
             modifier = Modifier.size(size * 0.56f),
         )
     }
@@ -182,8 +185,9 @@ fun FloatingGlassBottomBar(
         listOf(
             Triple(MelodyTab.HOME, "Home", Pair(Icons.Rounded.Home, Icons.Outlined.Home)),
             Triple(MelodyTab.SEARCH, "Explore", Pair(Icons.Rounded.Explore, Icons.Outlined.Explore)),
-            Triple(MelodyTab.LIBRARY, "My Music", Pair(Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic)),
+            Triple(MelodyTab.LIBRARY, "Library", Pair(Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic)),
             Triple(MelodyTab.STUDIO, "Studio", Pair(Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq)),
+            Triple(MelodyTab.ADMIN, "Admin", Pair(Icons.Rounded.AdminPanelSettings, Icons.Outlined.AdminPanelSettings)),
         )
     }
 
@@ -220,6 +224,7 @@ fun FloatingGlassBottomBar(
                     MelodyTab.SEARCH -> "nav_search"
                     MelodyTab.LIBRARY -> "nav_library"
                     MelodyTab.STUDIO -> "nav_studio"
+                    MelodyTab.ADMIN -> "nav_admin"
                     MelodyTab.PROFILE -> "nav_profile"
                 }
 
@@ -339,7 +344,7 @@ fun MiniPlayer(
                 Icon(
                     imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                    tint = Color.White,
+                    tint = MelodyOnPrimary,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -375,7 +380,7 @@ fun InteractiveWaveformSeekbar(
     } else {
         Brush.horizontalGradient(listOf(MelodyCrimson, MelodyCrimson))
     }
-    val inactiveColor = Color(0xFFD9DDE7)
+    val inactiveColor = Color(0xFF3E3E4A)
 
     Canvas(
         modifier = modifier
@@ -631,7 +636,7 @@ fun SyncedLyricsPanel(
                         text = mode.label,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) Color.White else MelodyTextPrimary,
+                        color = if (selected) MelodyOnPrimary else MelodyTextPrimary,
                         maxLines = 1,
                     )
                 }
@@ -833,7 +838,7 @@ fun AuthScreen(
                     if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
-                            color = Color.White,
+                            color = MelodyOnPrimary,
                             strokeWidth = 2.dp,
                         )
                     } else {
@@ -841,7 +846,7 @@ fun AuthScreen(
                             text = "Get Started",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = MelodyOnPrimary,
                         )
                     }
                 }

@@ -80,8 +80,10 @@ import com.example.ui.theme.MelodyCrimson
 import com.example.ui.theme.MelodyCrimsonDeep
 import com.example.ui.theme.MelodyCrimsonSoft
 import com.example.ui.theme.MelodyDivider
+import com.example.ui.theme.MelodyOnPrimary
 import com.example.ui.theme.MelodyRose
 import com.example.ui.theme.MelodySurface
+import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
 import com.example.ui.theme.MelodyTextSecondary
 
@@ -159,7 +161,7 @@ fun ProfileScreen(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFFFDEDEF),
+                        0.0f to MelodyCrimsonSoft,
                         0.28f to MelodyCanvas,
                         1.0f to MelodyCanvas,
                     )
@@ -197,7 +199,7 @@ fun ProfileScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back to Home",
-                                tint = Color.White,
+                                tint = MelodyOnPrimary,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -231,7 +233,7 @@ fun ProfileScreen(
                             text = initialChar,
                             fontSize = 42.sp,
                             fontWeight = FontWeight.Black,
-                            color = Color.White,
+                            color = MelodyOnPrimary,
                         )
                     }
                 }
@@ -787,7 +789,7 @@ private fun ProfilePlaylistCard(
                 .height(138.dp)
                 .background(
                     if (isCreateCard) {
-                        Brush.linearGradient(listOf(MelodyCrimsonSoft, Color(0xFFFDF2F4)))
+                        Brush.linearGradient(listOf(MelodySurfaceElevated, MelodyCrimsonSoft))
                     } else {
                         Brush.linearGradient(listOf(MelodyCrimsonDeep, MelodyCrimson, MelodyCoralGlow))
                     }
@@ -798,13 +800,13 @@ private fun ProfilePlaylistCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(if (isCreateCard) MelodySurface else Color.White.copy(alpha = 0.22f)),
+                    .background(if (isCreateCard) MelodySurface else MelodyOnPrimary.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (isCreateCard) Icons.Rounded.Add else Icons.Rounded.GraphicEq,
                     contentDescription = title,
-                    tint = if (isCreateCard) MelodyCrimson else Color.White,
+                    tint = if (isCreateCard) MelodyCrimson else MelodyOnPrimary,
                     modifier = Modifier.size(28.dp),
                 )
             }

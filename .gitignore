@@ -15,6 +15,9 @@
 .cxx
 local.properties
 .env
+scripts/youtube-seeder/.env
+serviceAccountKey.json
+*service-account*.json
 debug.keystore
 .android-preview/
 *-debug.log

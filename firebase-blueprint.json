@@ -148,6 +148,42 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Release timestamp." }
       },
       "required": ["commitSha", "versionName", "versionCode", "channel", "buildStatus", "patchSizeBytes", "fullSizeBytes", "sha256Hash", "releaseNotes", "createdAt"]
+    },
+    "Song": {
+      "title": "Song",
+      "description": "Seeded Amharic/Ethiopian music video catalog entry from YouTube.",
+      "type": "object",
+      "properties": {
+        "youtubeId": { "type": "string", "description": "YouTube video ID (matches document ID)." },
+        "title": { "type": "string", "description": "Video title." },
+        "artist": { "type": "string", "description": "Channel title / artist name." },
+        "thumbnail": { "type": "string", "description": "High/maxres HTTPS thumbnail URL." },
+        "duration": { "type": "string", "description": "Formatted duration string (e.g., 4:13)." },
+        "durationMs": { "type": "integer", "description": "Duration in milliseconds." },
+        "category": { "type": "string", "description": "Inferred music category." },
+        "tags": { "type": "array", "description": "Up to 20 cleaned video tags." },
+        "publishedAt": { "type": "string", "description": "YouTube publish timestamp (ISO-8601)." },
+        "addedAt": { "type": "string", "format": "date-time", "description": "Firestore server timestamp." },
+        "source": { "type": "string", "enum": ["youtube"], "description": "Catalog source identifier." },
+        "visibility": { "type": "string", "enum": ["public", "unlisted"], "description": "Catalog visibility." }
+      },
+      "required": ["youtubeId", "title", "artist", "thumbnail", "addedAt"]
+    },
+    "SeederState": {
+      "title": "SeederState",
+      "description": "Resumable checkpoint state for zero-click background YouTube seeding.",
+      "type": "object",
+      "properties": {
+        "currentChannelIndex": { "type": "integer", "description": "Index in the curated Ethiopian channel list." },
+        "nextPageToken": { "type": "string", "description": "YouTube playlistItems pagination token." },
+        "totalSynced": { "type": "integer", "description": "Total unique songs synced so far." },
+        "targetCount": { "type": "integer", "description": "Target song count (default 10000)." },
+        "completed": { "type": "boolean", "description": "True when target count or all channels completed." },
+        "quotaExhaustedDate": { "type": "string", "description": "UTC date string (YYYY-MM-DD) if daily YouTube quota was reached." },
+        "currentChannel": { "type": "string", "description": "Channel currently being synced." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last checkpoint." }
+      },
+      "required": ["currentChannelIndex", "totalSynced", "completed"]
     }
   },
   "firestore": {
@@ -182,6 +218,14 @@
     "/appReleases/{releaseId}": {
       "schema": { "$ref": "#/entities/AppRelease" },
       "description": "Read-only verified commit release manifests."
+    },
+    "/songs/{youtubeId}": {
+      "schema": { "$ref": "#/entities/Song" },
+      "description": "Public-read, admin-write YouTube Amharic music catalog."
+    },
+    "/system/seederState": {
+      "schema": { "$ref": "#/entities/SeederState" },
+      "description": "Public-read, admin-write automatic YouTube seeder resume checkpoint."
     }
   }
 }

@@ -1,0 +1,20 @@
+{
+  "name": "melody-youtube-seeder",
+  "version": "1.0.0",
+  "description": "Quota-efficient YouTube-to-Firestore seeder for Amharic & Ethiopian music videos.",
+  "main": "seedDatabase.js",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "seed": "node seedDatabase.js",
+    "seed:dry": "node seedDatabase.js --dry-run",
+    "check": "node --check seedDatabase.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "dotenv": "^16.4.7",
+    "firebase-admin": "^13.0.2"
+  }
+}

@@ -62,6 +62,7 @@ import com.example.ui.theme.JetBrainsMonoFont
 import com.example.ui.theme.MelodyCanvas
 import com.example.ui.theme.MelodyCrimson
 import com.example.ui.theme.MelodyCrimsonSoft
+import com.example.ui.theme.MelodyOnPrimary
 import com.example.ui.theme.MelodyDivider
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
@@ -156,7 +157,7 @@ fun ArtistDetailScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color.White,
+                            tint = MelodyOnPrimary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -281,7 +282,7 @@ fun ArtistDetailScreen(
                     Text(
                         text = if (isFollowing) "Following" else "Follow",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (isFollowing) Color.White else MelodyCrimson,
+                        color = if (isFollowing) MelodyOnPrimary else MelodyCrimson,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }

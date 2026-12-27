@@ -15,12 +15,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,15 +61,19 @@ import com.example.auth.attemptAutoSignIn
 import com.example.auth.signOutUser
 import com.example.data.AiLyricsService
 import com.example.data.DataUiState
+import com.example.data.ImporterPrefs
 import com.example.data.MelodyCatalog
 import com.example.data.MelodyRepository
 import com.example.data.NetworkMonitor
 import com.example.data.configureAppCheck
+import com.example.data.isYouTubeTrack
 import com.example.ui.MelodyTab
 import com.example.ui.MelodyViewModel
 import com.example.ui.components.AuthScreen
 import com.example.ui.components.FloatingGlassBottomBar
 import com.example.ui.components.MiniPlayer
+import com.example.ui.components.YouTubeAudioPlayerHost
+import com.example.ui.screens.AdminImporterScreen
 import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.CreatorStudioScreen
 import com.example.ui.screens.HomeScreen
@@ -64,9 +83,13 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.UpdateManagerDialog
 import com.example.ui.theme.MelodyCanvas
+import com.example.ui.theme.MelodyGreen
 import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
+import com.example.ui.theme.MelodyTextSecondary
 import com.example.ui.theme.MelodyTheme
+import java.text.NumberFormat
+import java.util.Locale
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -79,14 +102,8 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
 
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT,
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT,
-            ),
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
             MelodyTheme {
@@ -141,6 +158,7 @@ private fun MelodyAppRoot() {
                             audioEngine = MelodyAudioEngine(appCtx),
                             recorderHelper = AudioRecorderHelper(appCtx),
                             networkMonitor = NetworkMonitor(appCtx),
+                            importerPrefs = ImporterPrefs(appCtx),
                         )
                     }
                 }
@@ -204,6 +222,15 @@ private fun MelodyAuthenticatedShell(
     val comments by viewModel.comments.collectAsStateWithLifecycle()
     val syncedCommitSha by viewModel.syncedCommitSha.collectAsStateWithLifecycle()
     val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
+    val youtubeSongs by viewModel.youtubeSongs.collectAsStateWithLifecycle()
+    val selectedSongCategory by viewModel.selectedSongCategory.collectAsStateWithLifecycle()
+    val isLoadingSongsPage by viewModel.isLoadingSongsPage.collectAsStateWithLifecycle()
+    val hasMoreSongs by viewModel.hasMoreSongs.collectAsStateWithLifecycle()
+    val youtubeApiKey by viewModel.youtubeApiKey.collectAsStateWithLifecycle()
+    val extraChannelsRaw by viewModel.extraChannelsRaw.collectAsStateWithLifecycle()
+    val importState by viewModel.importState.collectAsStateWithLifecycle()
+    val youtubePlayerState by viewModel.youtubePlayerState.collectAsStateWithLifecycle()
+    val autoSeederBadge by viewModel.autoSeederBadge.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(statusBanner) {
@@ -257,6 +284,11 @@ private fun MelodyAuthenticatedShell(
                             userPhotoUrl = resolvedPhoto,
                             hasPendingUpdate = hasPendingUpdate,
                             currentTrackId = playback.currentTrack?.id,
+                            selectedCategory = selectedSongCategory,
+                            hasMoreSongs = hasMoreSongs,
+                            isLoadingSongsPage = isLoadingSongsPage,
+                            onSelectCategory = viewModel::selectSongCategory,
+                            onLoadMoreSongs = viewModel::loadMoreSongs,
                             onPlayTrack = { viewModel.playTrack(it, openSheet = true) },
                             onOpenArtist = viewModel::openArtist,
                             onOpenSearch = { viewModel.selectTab(MelodyTab.SEARCH) },
@@ -312,6 +344,21 @@ private fun MelodyAuthenticatedShell(
                         onDeleteTrack = viewModel::deleteTrack,
                         bottomPadding = contentPadding,
                     )
+                    MelodyTab.ADMIN -> AdminImporterScreen(
+                        userEmail = fallbackEmail,
+                        savedApiKey = youtubeApiKey,
+                        savedExtraChannels = extraChannelsRaw,
+                        importState = importState,
+                        loadedSongsCount = youtubeSongs.size,
+                        onSaveApiKey = viewModel::saveYoutubeApiKey,
+                        onClearApiKey = viewModel::clearYoutubeApiKey,
+                        onSaveExtraChannels = viewModel::saveExtraChannels,
+                        onStartSync = viewModel::startYouTubeSync,
+                        onTogglePause = viewModel::togglePauseYouTubeSync,
+                        onStopSync = viewModel::stopYouTubeSync,
+                        onAddSingleLink = viewModel::addSingleYouTubeLink,
+                        bottomPadding = contentPadding,
+                    )
                     MelodyTab.PROFILE -> ProfileScreen(
                         currentUserId = viewModel.currentUserId,
                         profile = userProfile,
@@ -363,7 +410,56 @@ private fun MelodyAuthenticatedShell(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            AnimatedVisibility(
+                visible = autoSeederBadge.isVisible && !autoSeederBadge.completed,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                val nf = remember { NumberFormat.getIntegerInstance(Locale.US) }
+                val syncedText = nf.format(autoSeederBadge.totalSynced)
+                val targetText = nf.format(autoSeederBadge.targetCount)
+                val label = if (autoSeederBadge.quotaExhaustedToday) {
+                    "Sync paused (quota): $syncedText / $targetText"
+                } else {
+                    "Syncing library: $syncedText / $targetText"
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MelodySurfaceElevated.copy(alpha = 0.94f),
+                    modifier = Modifier
+                        .padding(bottom = 6.dp)
+                        .testTag("auto_seeder_status_pill"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (autoSeederBadge.isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                color = MelodyGreen,
+                                strokeWidth = 1.8.dp,
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MelodyGreen),
+                            )
+                        }
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
+                            color = MelodyTextSecondary,
+                        )
+                    }
+                }
+            }
             val current = playback.currentTrack
             if (current != null) {
                 val isLiked = likedTracks.any { it.trackId == current.id }
@@ -426,9 +522,32 @@ private fun MelodyAuthenticatedShell(
                     isAnalyzingLyrics = isAnalyzingLyrics,
                     lyricsError = lyricsError,
                     onRetryAnalyzeLyrics = { viewModel.retryAnalyzeLyrics(effectiveTrack) },
+                    isYouTubeTrack = effectiveTrack.isYouTubeTrack(),
+                    showYouTubeVideo = youtubePlayerState.showVideoStage,
+                    onToggleYouTubeVideo = viewModel::toggleYouTubeVideoStage,
                 )
             }
         }
+
+        // Single shared YouTube IFrame WebView (audio-focused 1.dp by default; expands on Video toggle)
+        val ytVideoVisible = showNowPlaying &&
+            playback.currentTrack?.isYouTubeTrack() == true &&
+            youtubePlayerState.showVideoStage
+        YouTubeAudioPlayerHost(
+            controller = viewModel.youtubePlayerController,
+            callbacks = viewModel.youtubePlayerCallbacks,
+            visible = ytVideoVisible,
+            modifier = if (ytVideoVisible) {
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 84.dp, start = 24.dp, end = 24.dp)
+                    .fillMaxWidth()
+                    .height(190.dp)
+                    .clip(RoundedCornerShape(18.dp))
+            } else {
+                Modifier.align(Alignment.TopStart)
+            },
+        )
 
         // Minimal Settings Gear Update Dialog (NO sign out, NO data saver, NO Wi-Fi status)
         if (showUpdateDialog) {

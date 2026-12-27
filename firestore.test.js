@@ -300,3 +300,52 @@ test("AppReleases: read-only for signed-in users on successful commits only", as
   await assertFails(aliceDb.collection("appReleases").doc("rel_fail").get());
   await assertFails(aliceDb.collection("appReleases").doc("rel_ok").delete());
 });
+
+test("Songs: public read allowed; only verified admins can write valid YouTube entries", async () => {
+  const sampleId = "dQw4w9WgXcQ";
+  const songPayload = {
+    youtubeId: sampleId,
+    title: "Tizita Classic",
+    artist: "Hope Music Ethiopia",
+    thumbnail: `https://i.ytimg.com/vi/${sampleId}/hqdefault.jpg`,
+    duration: "4:13",
+    durationMs: 253000,
+    category: "Tizita",
+    tags: ["Amharic", "Tizita"],
+    publishedAt: "2024-01-15T12:00:00Z",
+    addedAt: pastTime(2000),
+    source: "youtube",
+    visibility: "public",
+  };
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_uid_01", { admin: true }).firestore();
+
+  // Regular user and unauthenticated user cannot write
+  await assertFails(unauthDb.collection("songs").doc(sampleId).set(songPayload));
+  await assertFails(aliceDb.collection("songs").doc(sampleId).set(songPayload));
+
+  // Admin can write valid payload
+  await assertSucceeds(adminDb.collection("songs").doc(sampleId).set(songPayload));
+
+  // Admin write with non-https thumbnail or mismatched youtubeId is rejected
+  await assertFails(
+    adminDb.collection("songs").doc(sampleId).set({
+      ...songPayload,
+      thumbnail: "http://insecure.example.com/thumb.jpg",
+    })
+  );
+  await assertFails(
+    adminDb.collection("songs").doc("otherId123").set(songPayload)
+  );
+
+  // Public unauthenticated read and list are allowed
+  await assertSucceeds(unauthDb.collection("songs").doc(sampleId).get());
+  await assertSucceeds(unauthDb.collection("songs").limit(10).get());
+
+  // Non-admin cannot delete; admin can delete
+  await assertFails(aliceDb.collection("songs").doc(sampleId).delete());
+  await assertSucceeds(adminDb.collection("songs").doc(sampleId).delete());
+});
+

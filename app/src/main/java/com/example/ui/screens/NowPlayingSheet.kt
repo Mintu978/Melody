@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -93,6 +94,7 @@ import com.example.ui.theme.MelodyCanvas
 import com.example.ui.theme.MelodyCrimson
 import com.example.ui.theme.MelodyCrimsonSoft
 import com.example.ui.theme.MelodyDivider
+import com.example.ui.theme.MelodyOnPrimary
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
 import com.example.ui.theme.MelodyTextPrimary
@@ -130,6 +132,9 @@ fun NowPlayingSheet(
     isAnalyzingLyrics: Boolean = false,
     lyricsError: String? = null,
     onRetryAnalyzeLyrics: (() -> Unit)? = null,
+    isYouTubeTrack: Boolean = false,
+    showYouTubeVideo: Boolean = false,
+    onToggleYouTubeVideo: (() -> Unit)? = null,
 ) {
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
@@ -197,7 +202,7 @@ fun NowPlayingSheet(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                     contentDescription = "Back",
-                                    tint = Color.White,
+                                    tint = MelodyOnPrimary,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
@@ -387,19 +392,36 @@ fun NowPlayingSheet(
                             }
 
                             Row(
+                                modifier = if (isYouTubeTrack && onToggleYouTubeVideo != null) {
+                                    Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (showYouTubeVideo) MelodyCrimson else MelodyCrimsonSoft)
+                                        .clickable { onToggleYouTubeVideo() }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .testTag("toggle_youtube_video_button")
+                                } else {
+                                    Modifier
+                                },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Speaker,
-                                    contentDescription = null,
-                                    tint = MelodyCrimson,
+                                    imageVector = if (isYouTubeTrack) Icons.Rounded.Videocam else Icons.Rounded.Speaker,
+                                    contentDescription = if (isYouTubeTrack) "Toggle YouTube video" else null,
+                                    tint = if (isYouTubeTrack && showYouTubeVideo) MelodyOnPrimary else MelodyCrimson,
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Text(
-                                    text = if (playback.qualityMode == AudioQualityMode.ENHANCED) "Enhanced DSP" else "Speaker",
+                                    text = when {
+                                        isYouTubeTrack && showYouTubeVideo -> "Hide Video"
+                                        isYouTubeTrack -> "Video"
+                                        playback.qualityMode == AudioQualityMode.ENHANCED -> "Enhanced DSP"
+                                        else -> "Speaker"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MelodyTextSecondary,
+                                    fontWeight = if (isYouTubeTrack) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isYouTubeTrack && showYouTubeVideo) MelodyOnPrimary else MelodyTextSecondary,
                                 )
                             }
 
@@ -460,7 +482,7 @@ fun NowPlayingSheet(
                                 Icon(
                                     imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                                    tint = Color.White,
+                                    tint = MelodyOnPrimary,
                                     modifier = Modifier.size(32.dp),
                                 )
                             }
@@ -552,7 +574,7 @@ fun NowPlayingSheet(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                     contentDescription = "Back to Now Playing",
-                                    tint = Color.White,
+                                    tint = MelodyOnPrimary,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
@@ -650,7 +672,7 @@ fun NowPlayingSheet(
                             Icon(
                                 imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                                tint = Color.White,
+                                tint = MelodyOnPrimary,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -713,7 +735,7 @@ fun NowPlayingSheet(
                                     Icon(
                                         Icons.Rounded.AutoAwesome,
                                         null,
-                                        tint = if (active) Color.White else MelodyCrimson,
+                                        tint = if (active) MelodyOnPrimary else MelodyCrimson,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
@@ -721,7 +743,7 @@ fun NowPlayingSheet(
                                     text = label,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (active) Color.White else MelodyTextPrimary,
+                                    color = if (active) MelodyOnPrimary else MelodyTextPrimary,
                                 )
                             }
                         }

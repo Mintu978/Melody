@@ -37,6 +37,7 @@ import com.example.ui.theme.JetBrainsMonoFont
 import com.example.ui.theme.MelodyCanvas
 import com.example.ui.theme.MelodyCoralGlow
 import com.example.ui.theme.MelodyCrimson
+import com.example.ui.theme.MelodyOnPrimary
 import com.example.ui.theme.MelodyDivider
 import com.example.ui.theme.MelodySurface
 import com.example.ui.theme.MelodySurfaceElevated
@@ -84,7 +85,7 @@ fun UpdateManagerDialog(
                     Icon(
                         imageVector = if (isSynced) Icons.Rounded.CheckCircle else Icons.Rounded.SystemUpdate,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = MelodyOnPrimary,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -142,7 +143,7 @@ fun UpdateManagerDialog(
                         onClick = { onApplyPatch(latestRelease) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MelodyCrimson,
-                            contentColor = Color.White,
+                            contentColor = MelodyOnPrimary,
                         ),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier

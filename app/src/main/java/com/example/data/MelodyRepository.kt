@@ -27,6 +27,54 @@ class MelodyRepository(private val db: FirebaseFirestore) {
 
     fun createSpotifyImporter(): SpotifyDatasetImporter = SpotifyDatasetImporter(db)
 
+    fun createYouTubeImporter(): YouTubeImporterService = YouTubeImporterService(db)
+
+    fun createAutoYouTubeSeeder(prefs: ImporterPrefs? = null): AutoYouTubeSeeder =
+        AutoYouTubeSeeder(db, prefs)
+
+    /**
+     * Paginated Firestore `songs` read strictly capped at [pageSize] (default 20)
+     * to stay inside the free Firebase Spark Plan daily read limits.
+     * Avoids requiring composite indexes by omitting `orderBy` when filtering by category.
+     */
+    suspend fun fetchSongsPage(
+        category: String? = null,
+        pageSize: Long = FIRESTORE_SONG_PAGE_SIZE,
+        lastDocument: DocumentSnapshot? = null,
+    ): Result<Pair<List<YouTubeSong>, DocumentSnapshot?>> {
+        val path = "songs"
+        return try {
+            requireUserId()
+            val cleanCategory = category?.trim()?.takeIf { it.isNotEmpty() && !it.equals("All", ignoreCase = true) }
+            var query = if (cleanCategory != null) {
+                db.collection("songs")
+                    .whereEqualTo("category", cleanCategory)
+                    .limit(pageSize.coerceIn(1L, 50L))
+            } else {
+                db.collection("songs")
+                    .orderBy("addedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                    .limit(pageSize.coerceIn(1L, 50L))
+            }
+            if (lastDocument != null) {
+                query = query.startAfter(lastDocument)
+            }
+            val snap = query.get().await()
+            val items = snap.documents.mapNotNull { doc ->
+                doc.toObject(YouTubeSong::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?.let { song ->
+                        if (song.youtubeId.isBlank()) song.copy(youtubeId = doc.id) else song
+                    }
+            }
+            val nextCursor = if (snap.documents.size >= pageSize.toInt()) snap.documents.lastOrNull() else null
+            Result.success(items to nextCursor)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
     private val auth = Firebase.auth
 
     private fun requireUserId(): String =

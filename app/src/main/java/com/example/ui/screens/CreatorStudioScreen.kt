@@ -90,6 +90,7 @@ import com.example.ui.components.WaveformVisualizer
 import com.example.ui.theme.JetBrainsMonoFont
 import com.example.ui.theme.MelodyCanvas
 import com.example.ui.theme.MelodyCrimson
+import com.example.ui.theme.MelodyOnPrimary
 import com.example.ui.theme.MelodyDivider
 import com.example.ui.theme.MelodyRose
 import com.example.ui.theme.MelodySurface
@@ -434,7 +435,7 @@ fun CreatorStudioScreen(
                                 label = { Text(rt) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MelodyCrimson,
-                                    selectedLabelColor = Color.White,
+                                    selectedLabelColor = MelodyOnPrimary,
                                     containerColor = MelodySurfaceElevated,
                                     labelColor = MelodyTextPrimary,
                                 ),
@@ -452,7 +453,7 @@ fun CreatorStudioScreen(
                                 label = { Text(g) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MelodyCrimson,
-                                    selectedLabelColor = Color.White,
+                                    selectedLabelColor = MelodyOnPrimary,
                                     containerColor = MelodySurfaceElevated,
                                     labelColor = MelodyTextSecondary,
                                 ),
@@ -497,7 +498,7 @@ fun CreatorStudioScreen(
                             checked = explicit,
                             onCheckedChange = { explicit = it },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = MelodyOnPrimary,
                                 checkedTrackColor = MelodyCrimson,
                                 uncheckedThumbColor = MelodyTextSecondary,
                                 uncheckedTrackColor = MelodySurfaceElevated,
@@ -528,13 +529,13 @@ fun CreatorStudioScreen(
                         enabled = !isUploading,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MelodyCrimson,
-                            contentColor = Color.White,
+                            contentColor = MelodyOnPrimary,
                         ),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("publish_track_button"),
                     ) {
                         if (isUploading) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MelodyOnPrimary, strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
                             Text("Publishing...", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         } else {
